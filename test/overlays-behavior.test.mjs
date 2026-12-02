@@ -31,6 +31,7 @@ const { createChoreoEffectsController, detectBrandFromText } = require('../overl
 const { resolveEdgeAuraState } = require('../overlays/edge-aura.js');
 const { MIN_CODE_FOLD_LINES, countLines } = require('../overlays/codeblock-fold.js');
 const { locateSidebarSections, createSidebarSwitcherController } = require('../overlays/sidebar-switcher.js');
+const { parseOwnerRepo, classifyMenu, createRepoPickerController } = require('../overlays/repo-picker.js');
 const { mount: mountThemeRuntime, resolveThemeIsDark, resolveAmbientAttr, rgbToHex } = require('../overlays/theme-runtime.js');
 
 test('computeRippleStage only runs on New Conversation page and stays settled for existing conversations', () => {
@@ -730,7 +731,7 @@ test('v1.3.0 WebGPU/Offscreen ripple-core worker source, compositor CSS rules, a
 
   const sliderText = fs.readFileSync(path.join(OVERLAYS_DIR, 'effort-slider.js'), 'utf8');
   assert.doesNotMatch(sliderText, /\boffsetWidth\b/);
-  assert.match(sliderText, /1\.6\.4/);
+  assert.match(sliderText, /1\.6\.5/);
   assert.match(sliderText, /transferControlToOffscreen/);
   assert.match(sliderText, /requestAdapter/);
   assert.match(sliderText, /getContext\(["']webgpu["']\)/);
@@ -2932,7 +2933,7 @@ test('rgbToHex ignores transparent colors and syncTitleBarOverlay climbs past tr
 
   let dispose = null;
   try {
-    dispose = mountThemeRuntime('', { themeMode: 'auto', palette: 'obsidian', lightPreset: 'crystal' }, '1.6.4');
+    dispose = mountThemeRuntime('', { themeMode: 'auto', palette: 'obsidian', lightPreset: 'crystal' }, '1.6.5');
     assert.ok(overlayCalls.length >= 1, 'should sync title bar overlay on mount');
     assert.deepEqual(overlayCalls[0], { color: '#F4F7FB', symbolColor: '#1E1C18' });
   } finally {
@@ -2945,3 +2946,263 @@ test('rgbToHex ignores transparent colors and syncTitleBarOverlay climbs past tr
     globalThis.cancelAnimationFrame = prevCancelRaf;
   }
 });
+
+test('repo-picker parses owner/repo safely, formats submenu/parent menus and project pills without altering React text, and cleans up on destroy', () => {
+  assert.deepEqual(parseOwnerRepo('antigravity-dock-plugins-community/obsidian-prism-lite'), {
+    owner: 'antigravity-dock-plugins-community',
+    repo: 'obsidian-prism-lite',
+    full: 'antigravity-dock-plugins-community/obsidian-prism-lite',
+  });
+  assert.equal(parseOwnerRepo('antigravity-dock-plugins-community/...'), null);
+  assert.equal(parseOwnerRepo('src/components/Button.tsx'), null);
+  assert.equal(parseOwnerRepo('GitHub 仓库'), null);
+
+  function matchAtom(node, sel) {
+    if (!sel) return false;
+    if (sel.startsWith('.')) return String(node.className || '').split(/\s+/).includes(sel.slice(1));
+    const tagMatch = /^([a-z]+)/i.exec(sel);
+    if (tagMatch && node.tagName !== tagMatch[1].toUpperCase()) return false;
+    const parts = [];
+    const attrRe = /\[([a-z0-9-]+)(?:([*^$~|]?=)"([^"]*)")?\]/gi;
+    let m;
+    while ((m = attrRe.exec(sel)) !== null) parts.push(m);
+    if (!tagMatch && parts.length === 0) return false;
+    return parts.every(([, name, op, val]) => {
+      if (!op) return node.hasAttribute(name);
+      const cur = node.getAttribute(name);
+      if (cur === null) return false;
+      if (op === '=') return cur === val;
+      if (op === '*=') return cur.includes(val);
+      return false;
+    });
+  }
+
+  function matchSimple(node, rawSel) {
+    return rawSel.split(',').map((s) => s.trim()).some((sel) => {
+      const chain = sel.split(/\s+/).filter(Boolean);
+      if (chain.length === 0) return false;
+      if (!matchAtom(node, chain[chain.length - 1])) return false;
+      let cur = node.parentElement;
+      for (let i = chain.length - 2; i >= 0; i--) {
+        while (cur && !matchAtom(cur, chain[i])) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    });
+  }
+
+  function makeNode(tag, attrs = {}, text = '') {
+    const attrMap = new Map(Object.entries(attrs));
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: attrs.class || '',
+      style: {},
+      children,
+      parentElement: null,
+      _text: text,
+      get textContent() {
+        return children.length ? children.map((c) => c.textContent).join('') : node._text;
+      },
+      set textContent(v) {
+        node._text = String(v);
+      },
+      get isConnected() {
+        let cur = node;
+        while (cur.parentElement) cur = cur.parentElement;
+        return cur === rootDocEl;
+      },
+      setAttribute(k, v) {
+        attrMap.set(k, String(v));
+        if (k === 'class') node.className = String(v);
+      },
+      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+      hasAttribute(k) { return attrMap.has(k); },
+      removeAttribute(k) { attrMap.delete(k); },
+      appendChild(c) {
+        c.parentElement = node;
+        children.push(c);
+        return c;
+      },
+      matches(sel) { return matchSimple(node, sel); },
+      closest(sel) {
+        let cur = node;
+        while (cur) {
+          if (matchSimple(cur, sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (matchSimple(c, sel)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(node);
+        return out;
+      },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
+    };
+    attrMap.delete('class');
+    return node;
+  }
+
+  const rootDocEl = makeNode('html');
+  const body = makeNode('body');
+  rootDocEl.appendChild(body);
+
+  // 1. Submenu popup (.agy-overlay > [role="menu"] > wrap > [role="menuitem"])
+  const submenuOverlay = makeNode('div', { class: 'agy-overlay' });
+  const submenuRole = makeNode('div', { role: 'menu' });
+  const searchInput = makeNode('input', { placeholder: 'Search Repositories...' });
+  const listWrap = makeNode('div', { class: 'w-56' });
+
+  const row1 = makeNode('div', { role: 'menuitem', class: 'agy-overlay-item' });
+  const svg1 = makeNode('svg');
+  const slot1 = makeNode('div', { class: 'min-w-0 flex-1' });
+  const label1 = makeNode('span', { class: 'truncate' }, 'antigravity-dock-plugins-community/obsidian-prism-lite');
+  slot1.appendChild(label1);
+  row1.appendChild(svg1);
+  row1.appendChild(slot1);
+
+  const row2 = makeNode('div', { role: 'menuitem', class: 'agy-overlay-item' });
+  const label2 = makeNode('span');
+  const orgPart = makeNode('span', {}, 'antigravity-dock-plugins-community');
+  const slashPart = makeNode('span', {}, '/');
+  const repoPart = makeNode('span', {}, 'antigravity-hans');
+  label2.appendChild(orgPart);
+  label2.appendChild(slashPart);
+  label2.appendChild(repoPart);
+  row2.appendChild(label2);
+
+  listWrap.appendChild(row1);
+  listWrap.appendChild(row2);
+  submenuRole.appendChild(searchInput);
+  submenuRole.appendChild(listWrap);
+  submenuOverlay.appendChild(submenuRole);
+  body.appendChild(submenuOverlay);
+
+  // 2. Parent workspace menu
+  const parentOverlay = makeNode('div', { class: 'agy-overlay' });
+  const parentRowCurrent = makeNode('div', { role: 'menuitem', class: 'agy-overlay-item' });
+  const parentLabel = makeNode('span', { class: 'truncate' }, 'antigravity-dock-plugins-community/obsidian-prism-lite');
+  parentRowCurrent.appendChild(parentLabel);
+  const parentRowGithub = makeNode('div', { role: 'menuitem', class: 'agy-overlay-item' }, 'GitHub 仓库');
+  parentOverlay.appendChild(parentRowCurrent);
+  parentOverlay.appendChild(parentRowGithub);
+  body.appendChild(parentOverlay);
+
+  // 3. Excluded model menu must never be touched
+  const modelPanel = makeNode('div', { 'data-testid': 'model-selector-panel', class: 'agy-overlay' });
+  const modelInput = makeNode('input', { placeholder: 'Search Repositories...' });
+  const modelRow = makeNode('div', { role: 'menuitem' });
+  modelRow.appendChild(makeNode('span', {}, 'org/should-stay-untouched'));
+  modelPanel.appendChild(modelInput);
+  modelPanel.appendChild(modelRow);
+  body.appendChild(modelPanel);
+
+  // 4. Composer toolbar: project pill vs git branch pill
+  const inputBox = makeNode('div', { 'data-testid': 'agent-input-box' });
+  const toolbar = makeNode('div');
+  const projectBtn = makeNode('button');
+  const projectPillLabel = makeNode('span', {}, 'antigravity-dock-plugins-community/obsidian-prism-lite');
+  projectBtn.appendChild(projectPillLabel);
+  const branchBtn = makeNode('button');
+  const branchPillLabel = makeNode('span', {}, 'feat/auth-flow');
+  branchBtn.appendChild(branchPillLabel);
+  toolbar.appendChild(projectBtn);
+  toolbar.appendChild(branchBtn);
+  inputBox.appendChild(toolbar);
+  body.appendChild(inputBox);
+
+  const prevDoc = globalThis.document;
+  const prevMutObs = globalThis.MutationObserver;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  const observerMap = new Map();
+  let nextRaf = 1;
+  const rafQueue = new Map();
+
+  globalThis.MutationObserver = class {
+    constructor(cb) { this.cb = cb; }
+    observe(target) { this.target = target; observerMap.set(target, this); }
+    disconnect() { observerMap.delete(this.target); }
+  };
+  globalThis.requestAnimationFrame = (fn) => { const id = nextRaf++; rafQueue.set(id, fn); return id; };
+  globalThis.cancelAnimationFrame = (id) => { rafQueue.delete(id); };
+  globalThis.document = rootDocEl;
+
+  try {
+    assert.equal(classifyMenu(modelPanel), null);
+    const ctl = createRepoPickerController({ isEnabled: () => true });
+    ctl.sync(rootDocEl);
+
+    // Submenu marked with repo-first attributes without touching native textContent
+    assert.equal(submenuOverlay.getAttribute('data-ag-lite-repo-menu'), 'submenu');
+    assert.equal(submenuRole.getAttribute('data-ag-lite-repo-wrap'), '1');
+    assert.equal(listWrap.getAttribute('data-ag-lite-repo-wrap'), '1');
+    assert.equal(row1.getAttribute('data-ag-lite-repo-row'), '1');
+    assert.equal(row1.getAttribute('title'), 'antigravity-dock-plugins-community/obsidian-prism-lite');
+    assert.equal(slot1.getAttribute('data-ag-lite-repo-slot'), '1');
+    assert.equal(label1.getAttribute('data-ag-lite-repo-label'), '1');
+    assert.equal(label1.getAttribute('data-ag-lite-repo'), 'obsidian-prism-lite');
+    assert.equal(label1.getAttribute('data-ag-lite-org'), 'antigravity-dock-plugins-community');
+    assert.equal(label1.textContent, 'antigravity-dock-plugins-community/obsidian-prism-lite');
+
+    // Multi-span repo label hides inner child spans non-destructively
+    assert.equal(label2.getAttribute('data-ag-lite-repo'), 'antigravity-hans');
+    assert.equal(orgPart.getAttribute('data-ag-lite-repo-hidden-child'), '1');
+    assert.equal(repoPart.getAttribute('data-ag-lite-repo-hidden-child'), '1');
+
+    // Parent menu marked as 'parent'
+    assert.equal(parentOverlay.getAttribute('data-ag-lite-repo-menu'), 'parent');
+    assert.equal(parentLabel.getAttribute('data-ag-lite-repo'), 'obsidian-prism-lite');
+
+    // Model menu untouched
+    assert.equal(modelPanel.getAttribute('data-ag-lite-repo-menu'), null);
+    assert.equal(modelRow.getAttribute('data-ag-lite-repo-row'), null);
+
+    // Known project pill formatted; unrelated git branch pill only gets tooltip and is not split
+    assert.equal(projectBtn.getAttribute('data-ag-lite-repo-pill-btn'), '1');
+    assert.equal(projectPillLabel.getAttribute('data-ag-lite-repo-pill'), '1');
+    assert.equal(projectPillLabel.getAttribute('data-ag-lite-repo'), 'obsidian-prism-lite');
+    assert.equal(branchBtn.getAttribute('data-ag-lite-repo-pill-btn'), null);
+    assert.equal(branchPillLabel.getAttribute('data-ag-lite-repo-pill'), null);
+    assert.equal(branchBtn.getAttribute('title'), 'feat/auth-flow');
+
+    // Live search filtering clears non-repo empty state and updates matched repo
+    label1.textContent = 'No repositories found';
+    observerMap.get(submenuOverlay).cb([{ type: 'characterData', target: label1 }]);
+    for (const [, fn] of Array.from(rafQueue.entries())) {
+      rafQueue.clear();
+      fn();
+    }
+    assert.equal(submenuOverlay.getAttribute('data-ag-lite-repo-menu'), 'submenu', 'search input keeps submenu width even when 0 matches');
+    assert.equal(row1.getAttribute('data-ag-lite-repo-row'), null);
+    assert.equal(label1.getAttribute('data-ag-lite-repo-label'), null);
+
+    // Destroy cleans all marks and disconnects observers
+    ctl.destroy();
+    assert.equal(observerMap.size, 0);
+    assert.equal(submenuOverlay.getAttribute('data-ag-lite-repo-menu'), null);
+    assert.equal(label2.getAttribute('data-ag-lite-repo-label'), null);
+    assert.equal(orgPart.getAttribute('data-ag-lite-repo-hidden-child'), null);
+    assert.equal(projectBtn.getAttribute('data-ag-lite-repo-pill-btn'), null);
+    assert.equal(projectBtn.getAttribute('title'), null);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.MutationObserver = prevMutObs;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+
+  const cssText = fs.readFileSync(path.join(OVERLAYS_DIR, 'prism-theme.css'), 'utf8');
+  assert.match(cssText, /\[data-ag-lite-repo-menu="submenu"\]\s*\{[^}]*width:\s*max-content\s*!important/i);
+  assert.match(cssText, /\[data-ag-lite-repo-label="1"\]::before\s*\{[^}]*content:\s*attr\(data-ag-lite-repo\)/i);
+  assert.match(cssText, /\[data-ag-lite-repo-label="1"\]::after\s*\{[^}]*content:\s*attr\(data-ag-lite-org\)/i);
+});
+

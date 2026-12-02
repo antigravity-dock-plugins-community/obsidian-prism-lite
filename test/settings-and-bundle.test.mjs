@@ -29,6 +29,9 @@ test('normalizeSettings enforces valid defaults and snaps ambientIntensity', () 
     vortexDensity: 'official',
     vortexRush: 'strong',
     vortexRipple: 'gentle',
+    effortSlider: 'on',
+    codeBlockFold: 'on',
+    repoPickerEnhance: 'off',
   });
 
   assert.equal(custom.themeMode, 'light');
@@ -65,12 +68,14 @@ test('normalizeSettings enforces valid defaults and snaps ambientIntensity', () 
   assert.equal(clean.vortexRipple, 'normal');
   assert.equal(custom.vortexRipple, 'gentle');
   assert.equal(normalizeSettings({ vortexRipple: 'unknown' }).vortexRipple, 'normal');
+  assert.equal(clean.repoPickerEnhance, true);
+  assert.equal(custom.repoPickerEnhance, false);
 });
 
 test('buildInjectionBundle produces syntactically valid JS and strips disabled modules on demand', () => {
   const fullBundle = buildInjectionBundle(DEFAULT_SETTINGS);
   assert.doesNotThrow(() => new Function(fullBundle));
-  assert.match(fullBundle, /"1\.6\.4"/);
+  assert.match(fullBundle, /"1\.6\.5"/);
   assert.match(buildInjectionBundle({ rippleFps: 120 }), /"rippleFps":120/);
   assert.match(buildInjectionBundle({ rippleFps: 0 }), /"rippleFps":0/);
   assert.match(buildInjectionBundle({ pauseMotionInBackground: true }), /"pauseMotionInBackground":true/);
@@ -82,6 +87,7 @@ test('buildInjectionBundle produces syntactically valid JS and strips disabled m
   assert.match(fullBundle, /__agPrismLiteEdgeAura/);
   assert.match(fullBundle, /__agPrismLiteSidebarSwitcher/);
   assert.match(fullBundle, /__agPrismLiteCodeFold/);
+  assert.match(fullBundle, /__agPrismLiteRepoPicker/);
   assert.match(fullBundle, /__agPrismLiteEffortSlider/);
   assert.match(fullBundle, /__obsidianPrismLiteMount/);
 
@@ -123,6 +129,7 @@ test('buildInjectionBundle produces syntactically valid JS and strips disabled m
     smoothCaret: false,
     effortSlider: false,
     codeBlockFold: false,
+    repoPickerEnhance: false,
     sidebarSwitcher: false,
   });
   assert.doesNotThrow(() => new Function(minimalBundle));
@@ -132,6 +139,7 @@ test('buildInjectionBundle produces syntactically valid JS and strips disabled m
   assert.doesNotMatch(minimalBundle, /function installCodexEffortSlider/);
   assert.doesNotMatch(minimalBundle, /function locateSidebarSections/);
   assert.doesNotMatch(minimalBundle, /function resolveCodeCardParts/);
+  assert.doesNotMatch(minimalBundle, /function createRepoPickerController/);
   assert.ok(minimalBundle.length < fullBundle.length * 0.65, 'minimal bundle should omit disabled overlays');
 
   const vortexBundle = buildInjectionBundle({

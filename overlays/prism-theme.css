@@ -1007,3 +1007,138 @@ html[data-ag-lite-cs-style]:not([data-ag-lite-cs-motion="off"]) .ag-lite-sb-tab:
 ::highlight(ag-lite-stream-f2){color:color-mix(in srgb,var(--foreground,currentColor) 66%,transparent);}
 ::highlight(ag-lite-stream-f3){color:color-mix(in srgb,var(--foreground,currentColor) 85%,transparent);}
 ::highlight(ag-lite-stream-f4){color:color-mix(in srgb,var(--foreground,currentColor) 94%,transparent);}
+
+/* 7. GitHub Repository Picker: Repo-First Dual-Line & Widened Submenu */
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu="submenu"] {
+  width: max-content !important;
+  min-width: 280px !important;
+  max-width: min(440px, calc(100vw - 32px)) !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu="parent"] {
+  min-width: 260px !important;
+  max-width: min(420px, calc(100vw - 32px)) !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-wrap="1"],
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-slot="1"] {
+  max-width: none !important;
+  min-width: 0 !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-slot="1"] {
+  flex: 1 1 auto !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-row="1"] {
+  max-width: none !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu]:not([data-ag-lite-repo-virtual="1"]) [data-ag-lite-repo-row="1"] {
+  height: auto !important;
+  min-height: 42px !important;
+  padding-block: 5px !important;
+  align-items: center !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-label="1"] {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  width: auto !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  white-space: normal !important;
+  overflow: hidden !important;
+  text-overflow: clip !important;
+  gap: 2px !important;
+  padding-block: 1px !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-label="1"] [data-ag-lite-repo-hidden-child="1"] {
+  display: none !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-label="1"]::before {
+  content: attr(data-ag-lite-repo);
+  display: block;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu] [data-ag-lite-repo-label="1"]::after {
+  content: attr(data-ag-lite-org);
+  display: block;
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu][data-ag-lite-repo-virtual="1"] [data-ag-lite-repo-label="1"] {
+  flex-direction: row !important;
+  align-items: baseline !important;
+  justify-content: flex-start !important;
+  gap: 0 !important;
+  white-space: nowrap !important;
+  padding-block: 0 !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu][data-ag-lite-repo-virtual="1"] [data-ag-lite-repo-label="1"]::before {
+  display: inline-block;
+  flex: 0 1 auto;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-menu][data-ag-lite-repo-virtual="1"] [data-ag-lite-repo-label="1"]::after {
+  content: " · " attr(data-ag-lite-org);
+  display: inline-block;
+  flex: 0 999 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-pill-btn="1"] {
+  max-width: min(320px, 50vw) !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-pill="1"] {
+  display: inline-flex !important;
+  align-items: baseline !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  overflow: hidden !important;
+  text-overflow: clip !important;
+  white-space: nowrap !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-pill="1"] [data-ag-lite-repo-hidden-child="1"] {
+  display: none !important;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-pill="1"]::before {
+  content: attr(data-ag-lite-repo);
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 500;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-ag-lite-cs-style] [data-ag-lite-repo-pill="1"]::after {
+  content: " · " attr(data-ag-lite-org);
+  flex: 0 999 auto;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 400;
+  opacity: 0.68;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

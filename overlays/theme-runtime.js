@@ -55,7 +55,7 @@
     return `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`.toUpperCase();
   }
 
-  function mount(cssText, settings, version = '1.6.4', sidebarPreference = null) {
+  function mount(cssText, settings, version = '1.6.5', sidebarPreference = null) {
     if (typeof document === 'undefined') return null;
 
     // Clean any previous mount first
@@ -90,6 +90,7 @@
       sidebarLayout: true,
       home: true,
       model: true,
+      overlay: true,
       conv: true,
       code: true,
       composer: true,
@@ -409,6 +410,13 @@
         })
       : null;
 
+    const repoPickerCtl = settings.repoPickerEnhance !== false && G.__agPrismLiteRepoPicker?.createRepoPickerController
+      ? G.__agPrismLiteRepoPicker.createRepoPickerController({
+          isEnabled: () => settings.repoPickerEnhance !== false,
+          runGuardedMut,
+        })
+      : null;
+
     const sidebarSwitcherCtl = settings.sidebarSwitcher && G.__agPrismLiteSidebarSwitcher?.createSidebarSwitcherController
       ? G.__agPrismLiteSidebarSwitcher.createSidebarSwitcherController({
           getLanguage: () => settings.language || 'zh-CN',
@@ -446,6 +454,7 @@
       pendingDirty.sidebarLayout = false;
       pendingDirty.home = false;
       pendingDirty.model = false;
+      pendingDirty.overlay = false;
       pendingDirty.conv = false;
       pendingDirty.code = false;
       pendingDirty.composer = false;
@@ -509,6 +518,9 @@
       }
       if (d.sidebarLayout) {
         sidebarSwitcherCtl?.sync?.();
+      }
+      if (d.overlay || d.composer || d.sidebarLayout) {
+        repoPickerCtl?.sync?.(document);
       }
       if (d.model || d.composer) {
         effortBridge?.sync?.();
@@ -636,6 +648,16 @@
       )) {
         pendingDirty.model = true;
       }
+      if (!pendingDirty.overlay && (
+        cls.includes('agy-overlay') ||
+        el.getAttribute?.('role') === 'menu' ||
+        el.getAttribute?.('role') === 'listbox' ||
+        el.hasAttribute?.('data-radix-popper-content-wrapper') ||
+        el.hasAttribute?.('data-side') ||
+        (!inConv && !inSidebar && el.querySelector?.('.agy-overlay, [role="menu"], [role="listbox"]'))
+      )) {
+        pendingDirty.overlay = true;
+      }
       if (
         tid === 'agent-input-box' ||
         tid === 'input-cancel-button' ||
@@ -719,6 +741,7 @@
           pendingDirty.sidebarLayout &&
           pendingDirty.home &&
           pendingDirty.model &&
+          pendingDirty.overlay &&
           pendingDirty.conv &&
           (!codeFoldCtl || pendingFullCode) &&
           pendingDirty.composer &&
@@ -905,6 +928,7 @@
       sidebarLayout: true,
       home: true,
       model: true,
+      overlay: true,
       conv: true,
       code: true,
       composer: true,
@@ -937,6 +961,7 @@
       try { modelGlyphCtl?.teardownCrystalMount?.(); } catch {}
       try { effortBridge?.destroy?.(); } catch {}
       try { codeFoldCtl?.destroy?.(); } catch {}
+      try { repoPickerCtl?.destroy?.(); } catch {}
       try { sidebarSwitcherCtl?.destroy?.(); } catch {}
 
       document.querySelectorAll('[data-testid="agent-input-box"] .hidden-if-empty.surface-composer-card').forEach((el) => {

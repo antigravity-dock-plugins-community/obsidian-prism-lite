@@ -607,6 +607,13 @@
           </div>
           <button type="button" class="switch" data-bool="codeBlockFold" role="switch" aria-checked="true"></button>
         </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">GitHub 仓库选择列表防截断优化</span>
+            <span class="toggle-desc">选择长组织名仓库时将仓库名置顶、组织名弱化次行显示，并适度放宽弹窗宽度</span>
+          </div>
+          <button type="button" class="switch" data-bool="repoPickerEnhance" role="switch" aria-checked="true"></button>
+        </div>
       </div>
     </div>
 
@@ -735,7 +742,7 @@
     <!-- 开源署名 -->
     <div class="card credit-card">
       <span>外观设计与核心动效基于 <button type="button" class="link-btn" id="upstream-link">RMvdesi/obsidian-prism</button> 精简重构 · 遵循 GPL-3.0 开源协议</span>
-      <span>HaoAn 轻量适配版 · v1.6.4</span>
+      <span>HaoAn 轻量适配版 · v1.6.5</span>
     </div>
   </div>
 
@@ -768,6 +775,7 @@
         smoothCaret: true,
         effortSlider: true,
         codeBlockFold: true,
+        repoPickerEnhance: true,
         sidecarThemeSync: true,
         language: "zh-CN"
       };
