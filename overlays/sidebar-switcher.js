@@ -1,0 +1,896 @@
+// Obsidian Prism Lite — Lightweight Sidebar Segmented Switcher (Projects | Conversations)
+// Mounts before the sidebar's scroll containers so the switch stays above the list,
+// classifies rows by data-index relative to the native "对话" section header,
+// and lets @tanstack/react-virtual automatically collapse hidden rows to y=0.
+
+(function (root) {
+  'use strict';
+  const G = root || (typeof globalThis !== 'undefined' ? globalThis : window);
+  if (!G) return;
+
+  const STORAGE_KEY = 'ag-prism-lite-sidebar-tab';
+  const SWITCHER_CLASS = 'ag-lite-sb-tabs-wrap';
+  const HIDDEN_ATTR = 'data-ag-lite-sb-hidden';
+  const GROUP_ATTR = 'data-ag-lite-group';
+  const TAB_ATTR = 'data-ag-lite-tab';
+  const OFFSET_VAR = '--ag-lite-sb-offset';
+  const PROJECT_HANDOFF = 'data-ag-lite-project-handoff';
+  const PROJECT_OFFSET_VAR = '--ag-lite-project-y';
+  const PROJECT_PENDING = 'data-ag-lite-project-pending';
+  const PROJECT_COPY = 'data-ag-lite-project-copy';
+  const PROJECT_COPY_LIMIT = 8;
+  const FILTER_ROW_ATTR = 'data-ag-lite-sb-filter-row';
+  const FILTER_TRIGGER_ATTR = 'data-ag-lite-sb-filter-trigger';
+  const FILTER_ALIGNED_ATTR = 'data-ag-lite-sb-filter-aligned';
+  const FILTER_TRANSFORM_VAR = '--ag-lite-sb-filter-transform';
+  const FILTER_PULL_VAR = '--ag-lite-sb-filter-pull';
+  const CONV_HDR_ATTR = 'data-ag-lite-sb-conv-hdr';
+  const IN_FLEX_ATTR = 'data-ag-lite-sb-in-flex';
+
+  const TAB_LABELS = {
+    'zh-CN': { projects: '项目', conversations: '对话' },
+    'zh-TW': { projects: '專案', conversations: '對話' },
+    en: { projects: 'Projects', conversations: 'Chats' },
+  };
+
+  function markSkipI18n(el) {
+    if (!el || typeof el.setAttribute !== 'function') return el;
+    el.setAttribute('translate', 'no');
+    el.setAttribute('data-no-translate', 'true');
+    el.setAttribute('data-antigravity-zh-skip', '1');
+    el.setAttribute('data-ag-localization-skip', 'true');
+    return el;
+  }
+
+  function readRowIndex(el) {
+    if (!el) return null;
+    const raw = el.getAttribute?.('data-index');
+    if (raw === null || raw === undefined || raw === '') return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  }
+
+  function readNativeOffset(row) {
+    return Number(/^translateY\((-?[\d.]+)px\)$/.exec(row.style?.transform || '')?.[1]) || 0;
+  }
+
+  function isConversationsHeaderText(text) {
+    const t = String(text || '').trim().toLowerCase();
+    return /^(?:对话|對話|(?:conversations?|chats?)\b)/.test(t);
+  }
+
+  function isSpacerOrConvHeader(row) {
+    const hdr = row?.querySelector?.('[data-testid="section-header"]');
+    if (hdr) {
+      return isConversationsHeaderText(hdr.textContent || row.textContent) ? 'conv-hdr' : 'proj-hdr';
+    }
+    return null;
+  }
+
+  function isDecorationNode(el) {
+    if (!el) return false;
+    return Boolean(
+      el.classList?.contains?.(SWITCHER_CLASS) ||
+      el.classList?.contains?.('ag-lite-sidebar-glide-pill') ||
+      el.getAttribute?.('data-ag-lite-owned') === '1' ||
+      el.getAttribute?.('aria-hidden') === 'true'
+    );
+  }
+
+  function isSidebarPluginsContainer(el) {
+    if (!el) return false;
+    if (el.querySelector?.('[data-testid="plugins-section"], [data-testid="plugins-section-header"], [data-testid="plugin-sidebar-sortable-item"]')) {
+      return true;
+    }
+    const view = el.ownerDocument?.defaultView;
+    const flexDir = view?.getComputedStyle?.(el)?.flexDirection;
+    return flexDir === 'column' || Boolean(el.classList?.contains?.('flex-col'));
+  }
+
+  function hasOtherSidebarSection(el, currentChild) {
+    if (!el) return false;
+    for (const child of Array.from(el.children || [])) {
+      if (child === currentChild || isDecorationNode(child)) continue;
+      const tid = child.getAttribute?.('data-testid') || '';
+      if (
+        child.tagName === 'INPUT' ||
+        tid === 'plugins-section' ||
+        tid === 'sidebar-navigation-items' ||
+        child.querySelector?.(
+          'input, [data-testid="plugins-section"], [data-testid="sidebar-navigation-items"], [data-testid="project-header"], [data-testid="section-header"], [data-testid="conversation-row-sidebar"], .agy-sidebar-row'
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isFlexGapParent(mountParent) {
+    if (!mountParent) return false;
+    const view = mountParent.ownerDocument?.defaultView;
+    const cs = view?.getComputedStyle?.(mountParent);
+    const rowGap = parseFloat(cs?.rowGap || cs?.gap || mountParent.style?.gap || '0');
+    const isFlex = cs?.display === 'flex' || cs?.display === 'inline-flex' || Boolean(mountParent.classList?.contains?.('flex-col'));
+    return Boolean(isFlex && Number.isFinite(rowGap) && rowGap >= 12);
+  }
+
+  function isDirectlyBefore(parent, node, ref) {
+    if (!parent || !node || !ref || node.parentElement !== parent || ref.parentElement !== parent) return false;
+    if ('nextElementSibling' in node) return node.nextElementSibling === ref;
+    const kids = Array.from(parent.children || []);
+    const idx = kids.indexOf(node);
+    return idx >= 0 && kids[idx + 1] === ref;
+  }
+
+  function locateSwitcherMount(sidebarRoot, mountBefore) {
+    // Anchor directly before the list container inside any plugins/flex-column wrapper
+    // so native Plugins stays above the switcher even when it mounts asynchronously.
+    let cur = mountBefore;
+    for (let parent = cur.parentElement; parent && parent !== sidebarRoot; parent = cur.parentElement) {
+      if (isSidebarPluginsContainer(parent) || hasOtherSidebarSection(parent, cur)) {
+        break;
+      }
+      cur = parent;
+    }
+    return { mountBefore: cur, mountParent: cur.parentElement || sidebarRoot };
+  }
+
+  /**
+   * Locate either the virtualized Antigravity sidebar list (`conversation-list-sidebar`)
+   * or a fallback non-virtualized two-section sidebar layout.
+   */
+  function locateSidebarSections(doc) {
+    if (!doc) return null;
+    const split = doc.querySelector('[data-testid="sidebar-split"]');
+    const sidebarRoot = (split && split.firstElementChild) || doc.querySelector('aside, nav');
+    if (!sidebarRoot) return null;
+
+    const searchInput = sidebarRoot.querySelector('input[type="search"], input[placeholder*="Search" i], input[placeholder*="搜索"]');
+
+    // Mode A: Native virtualized flat list inside [data-testid="conversation-list-sidebar"]
+    const listScroller = sidebarRoot.querySelector('[data-testid="conversation-list-sidebar"]');
+    if (listScroller && listScroller.firstElementChild) {
+      const listInner = listScroller.firstElementChild;
+      const rows = Array.from(listInner.children || []).filter((el) => !isDecorationNode(el));
+      const outerWrapper = listScroller.parentElement || listScroller;
+      const mount = locateSwitcherMount(sidebarRoot, outerWrapper === sidebarRoot ? listScroller : outerWrapper);
+      return {
+        mode: 'virtualized',
+        sidebarRoot,
+        listScroller,
+        listInner,
+        rows,
+        ...mount,
+        searchInput,
+      };
+    }
+
+    // Mode B: Fallback non-virtualized two-section layout
+    const convRows = Array.from(sidebarRoot.querySelectorAll('[data-testid="conversation-row-sidebar"], .agy-sidebar-row'));
+    const projectHeaders = Array.from(sidebarRoot.querySelectorAll('[data-testid="project-header"]'));
+    let projectSection = null;
+    let convSection = null;
+    if (projectHeaders.length > 0 && convRows.length > 0) {
+      let p = projectHeaders[0];
+      while (p && p.parentElement && p.parentElement !== sidebarRoot && !p.parentElement.contains(convRows[0])) {
+        p = p.parentElement;
+      }
+      let c = convRows[0];
+      while (c && c.parentElement && c.parentElement !== sidebarRoot && !c.parentElement.contains(projectHeaders[0])) {
+        c = c.parentElement;
+      }
+      if (p && c && p !== c && !p.contains(c) && !c.contains(p)) {
+        projectSection = p;
+        convSection = c;
+      }
+    }
+    if (!projectSection || !convSection) return null;
+    const topTarget = projectSection.compareDocumentPosition(convSection) & 4 ? projectSection : convSection;
+    return {
+      mode: 'sections',
+      sidebarRoot,
+      projectSection,
+      convSection,
+      ...locateSwitcherMount(sidebarRoot, topTarget),
+      searchInput,
+    };
+  }
+
+  /**
+   * Find the virtual data-index where standalone Conversations begin.
+   */
+  function findConversationBoundaryIndex(rows, cachedIdx, indices = rows.map(readRowIndex), kinds = rows.map(isSpacerOrConvHeader)) {
+    let convIdx = null;
+    const headers = [];
+    for (let i = 0; i < rows.length; i++) {
+      const hdrKind = kinds[i];
+      const idx = indices[i];
+      const effectiveIdx = idx !== null ? idx : i;
+      if (hdrKind === 'conv-hdr') {
+        convIdx = effectiveIdx;
+        break;
+      }
+      if (hdrKind === 'proj-hdr') {
+        headers.push(effectiveIdx);
+      }
+    }
+    if (convIdx !== null) return convIdx;
+    if (headers.length >= 2) {
+      headers.sort((a, b) => a - b);
+      return headers[1];
+    }
+    return Number.isInteger(cachedIdx) && cachedIdx > 0 ? cachedIdx : null;
+  }
+
+  function createSidebarSwitcherController({
+    getLanguage = () => 'zh-CN',
+    isEnabled = () => true,
+    sidebarPreference = null,
+    savePreference = () => {},
+    runGuardedMut = (fn) => fn(),
+  }) {
+    const validTab = (tab) => tab === 'projects' || tab === 'conversations';
+    let local = null;
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+      local = validTab(saved) ? { tab: saved, updatedAt: 0 } : JSON.parse(saved);
+    } catch {}
+    const stored = validTab(sidebarPreference?.tab) && Number.isSafeInteger(sidebarPreference.updatedAt) &&
+      sidebarPreference.updatedAt >= 0 ? sidebarPreference : null;
+    if (!validTab(local?.tab) || !Number.isSafeInteger(local.updatedAt) || local.updatedAt < 0) local = null;
+    const preferred = local && (!stored || local.updatedAt > stored.updatedAt) ? local : stored;
+    let activeTab = preferred?.tab || 'conversations';
+    let lastPreferenceAt = preferred?.updatedAt || 0;
+    if (preferred === local && local) rememberTab();
+
+    function rememberTab() {
+      lastPreferenceAt = Math.max(Date.now(), lastPreferenceAt + 1);
+      const value = { tab: activeTab, updatedAt: lastPreferenceAt };
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+      } catch {}
+      try { savePreference(value); } catch {}
+    }
+
+    let mountEl = null;
+    let mountObserver = null;
+    let mountObservedParent = null;
+    let convHeaderEl = null;
+    let settledConvOffset = 0;
+    let cachedConvIdx = null;
+    let boundScroller = null;
+    let boundSearch = null;
+    let currentSections = null;
+    let scrollFrame = null;
+    let listObserver = null;
+    let alignment = null;
+    let filterRow = null;
+    let filterTrigger = null;
+    let filterAnchor = null;
+    let filterObserver = null;
+    let projectHandoff = null;
+    const projectOffsets = new Map();
+    const projectCopies = new Map();
+    let lastRows = [];
+    let lastIndices = [];
+    let lastHeaders = [];
+    let lastAppliedTab = null;
+
+    const isSearching = (input) => Boolean(input && String(input.value || '').trim());
+    let wasSearching = false;
+
+    const onSearch = () => {
+      const searching = isSearching(boundSearch);
+      if (searching === wasSearching) return;
+      sync();
+    };
+
+    function syncConversationAlignment(sections) {
+      if (!sections || sections.mode !== 'virtualized' || activeTab !== 'conversations' ||
+          isSearching(sections.searchInput) || cachedConvIdx === null) {
+        return;
+      }
+      if (!alignment || alignment.list !== sections.listInner || alignment.anchor !== convHeaderEl) {
+        alignIncomingTab(sections);
+      } else {
+        alignment.update();
+      }
+    }
+
+    function refreshVirtualRows(recheckHeaders = false) {
+      const sections = currentSections;
+      if (!sections || sections.mode !== 'virtualized') return;
+      sections.rows = Array.from(sections.listInner.children || []).filter((el) => !isDecorationNode(el));
+      applyVisibility(sections, !recheckHeaders);
+      syncConversationAlignment(sections);
+      alignment?.update();
+      updateProjectHandoff();
+      if (cachedConvIdx !== null) ensureMount(sections);
+    }
+
+    const onScroll = () => {
+      if (!isEnabled() || scrollFrame !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        scrollFrame = requestAnimationFrame(() => {
+          scrollFrame = null;
+          refreshVirtualRows();
+        });
+      } else {
+        refreshVirtualRows();
+      }
+    };
+
+    function clearAlignment() {
+      settledConvOffset = 0;
+      if (!alignment) return;
+      alignment.observer?.disconnect();
+      alignment.list.style.removeProperty(OFFSET_VAR);
+      alignment = null;
+    }
+
+    function alignIncomingTab(sections) {
+      if (sections?.mode !== 'virtualized' || isSearching(sections.searchInput)) return;
+      const list = sections.listInner;
+      const index = activeTab === 'projects' ? 0 : cachedConvIdx;
+      const anchor = index === null ? null : sections.rows.find((row) => readRowIndex(row) === index);
+      if (!anchor || !list.style?.setProperty) return;
+      if (alignment && (alignment.list !== list || alignment.anchor !== anchor)) {
+        clearAlignment();
+      }
+      let prior = null;
+      const update = () => {
+        const connected = anchor.parentElement === list && readRowIndex(anchor) === index;
+        const stickyAnchor = connected && activeTab === 'conversations' && anchor.style?.position === 'sticky';
+        const nativeOffset = connected ? readNativeOffset(anchor) : 0;
+        const filterHeight = filterRow?.getBoundingClientRect?.().height || 0;
+        if (filterRow && filterHeight > 0) {
+          const pull = String(-filterHeight) + 'px';
+          if (filterRow.style?.getPropertyValue?.(FILTER_PULL_VAR) !== pull) {
+            filterRow.style?.setProperty?.(FILTER_PULL_VAR, pull);
+          }
+        }
+        let effectiveOffset = nativeOffset;
+        if (stickyAnchor) {
+          if (settledConvOffset <= 0 && filterHeight > 0) settledConvOffset = filterHeight;
+          effectiveOffset = settledConvOffset;
+        } else if (nativeOffset > 0 && activeTab === 'conversations') {
+          if (filterHeight > 0) {
+            if (Math.abs(nativeOffset - filterHeight) <= 2) settledConvOffset = nativeOffset;
+          } else if (settledConvOffset === 0 || nativeOffset < settledConvOffset) {
+            settledConvOffset = nativeOffset;
+          }
+        }
+        if (!effectiveOffset) {
+          clearAlignment();
+        } else if (effectiveOffset !== prior) {
+          prior = effectiveOffset;
+          list.style.setProperty(OFFSET_VAR, String(-effectiveOffset) + 'px');
+        }
+      };
+      const watchedByFilter = filterAnchor === anchor && filterObserver;
+      const observer = !watchedByFilter && typeof MutationObserver === 'function' ? new MutationObserver(update) : null;
+      alignment = { list, anchor, observer, update };
+      update();
+      if (alignment && observer) observer.observe(anchor, { attributes: true, attributeFilter: ['style'] });
+    }
+
+    function projectRows(sections) {
+      return sections.rows.filter((row) =>
+        row.getAttribute(GROUP_ATTR) === 'projects' && readRowIndex(row) !== null
+      );
+    }
+
+    function saveProjectOffsets() {
+      if (currentSections?.mode !== 'virtualized' || isSearching(currentSections.searchInput)) return;
+      const rows = projectRows(currentSections);
+      const offsets = rows.map(readNativeOffset);
+      if (offsets.some((offset, i) => i > 0 && offset <= offsets[i - 1])) return;
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const index = readRowIndex(row);
+        projectOffsets.set(index, offsets[i]);
+        if (index >= PROJECT_COPY_LIMIT || !row.cloneNode) continue;
+        const copy = markSkipI18n(row.cloneNode(true));
+        copy.removeAttribute('data-index');
+        copy.removeAttribute('id');
+        copy.setAttribute('data-ag-lite-owned', '1');
+        copy.setAttribute(PROJECT_COPY, String(index));
+        copy.setAttribute('aria-hidden', 'true');
+        copy.setAttribute('inert', '');
+        for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+        projectCopies.set(index, copy);
+      }
+    }
+
+    function clearProjectHandoff() {
+      const handoff = projectHandoff;
+      projectHandoff = null;
+      if (!handoff) return;
+      if (handoff.frame !== null) cancelAnimationFrame(handoff.frame);
+      handoff.list.removeAttribute(PROJECT_HANDOFF);
+      for (const row of handoff.positioned) row.style.removeProperty(PROJECT_OFFSET_VAR);
+      for (const row of handoff.concealed) row.removeAttribute(PROJECT_PENDING);
+      for (const copy of projectCopies.values()) copy.remove();
+    }
+
+    function updateProjectHandoff() {
+      const handoff = projectHandoff;
+      if (!handoff || handoff.list !== currentSections?.listInner) return;
+      const rows = projectRows(currentSections);
+      const canReuse = projectOffsets.has(0) && rows.every((row) => projectOffsets.has(readRowIndex(row)));
+      const mode = canReuse ? 'cached' : 'flow';
+      if (handoff.list.getAttribute(PROJECT_HANDOFF) !== mode) handoff.list.setAttribute(PROJECT_HANDOFF, mode);
+
+      let prefix = 0;
+      const concealed = new Set();
+      for (const row of rows) {
+        const index = readRowIndex(row);
+        if (canReuse) {
+          const offset = String(projectOffsets.get(index)) + 'px';
+          if (row.style.getPropertyValue(PROJECT_OFFSET_VAR) !== offset) row.style.setProperty(PROJECT_OFFSET_VAR, offset);
+          handoff.positioned.add(row);
+        } else if (index === prefix) {
+          prefix++;
+        } else {
+          if (!row.hasAttribute(PROJECT_PENDING)) row.setAttribute(PROJECT_PENDING, '1');
+          concealed.add(row);
+        }
+      }
+      for (const row of handoff.concealed) {
+        if (!concealed.has(row)) row.removeAttribute(PROJECT_PENDING);
+      }
+      handoff.concealed = concealed;
+      if (projectCopies.size) {
+        const nativeIndices = new Set(rows.map(readRowIndex));
+        for (const [index, copy] of projectCopies) {
+          const needed = canReuse && index < cachedConvIdx && !nativeIndices.has(index);
+          if (needed && copy.parentElement !== handoff.list) handoff.list.appendChild(copy);
+          else if (!needed && copy.parentElement === handoff.list) copy.remove();
+        }
+      }
+    }
+
+    function beginProjectHandoff(sections) {
+      if (sections?.mode !== 'virtualized' || isSearching(sections.searchInput) ||
+          cachedConvIdx === null || typeof requestAnimationFrame !== 'function') return;
+      const handoff = { list: sections.listInner, frame: null, positioned: new Set(), concealed: new Set() };
+      projectHandoff = handoff;
+      updateProjectHandoff();
+      const deadline = performance.now() + 240;
+
+      const check = () => {
+        if (projectHandoff !== handoff) return;
+        handoff.frame = null;
+        const rows = projectRows(currentSections);
+        const offsets = rows.map(readNativeOffset);
+        let ordered = rows.length >= Math.min(2, cachedConvIdx) && readRowIndex(rows[0]) === 0;
+        for (let i = 1; ordered && i < rows.length; i++) {
+          ordered = readRowIndex(rows[i]) === i && offsets[i] > offsets[i - 1];
+        }
+        if (ordered) {
+          // Compare the virtualizer's absolute offsets with a batch of row heights.
+          // A monotonic check alone can accept a layout that still overlaps.
+          let y = 0;
+          const settled = rows.every((row, i) => {
+            if (Math.abs(offsets[i] - y) > 1.5) return false;
+            y += row.getBoundingClientRect().height;
+            return true;
+          });
+          if (settled) {
+            clearProjectHandoff();
+            return;
+          }
+        }
+        if (performance.now() >= deadline) clearProjectHandoff();
+        else handoff.frame = requestAnimationFrame(check);
+      };
+      handoff.frame = requestAnimationFrame(check);
+    }
+
+    function syncFilterTransform() {
+      if (!filterAnchor || !filterRow) return;
+      const transform = filterAnchor.style.transform || 'none';
+      if (filterRow.style.getPropertyValue(FILTER_TRANSFORM_VAR) !== transform) {
+        filterRow.style.setProperty(FILTER_TRANSFORM_VAR, transform);
+      }
+      if (alignment?.anchor === filterAnchor) alignment.update();
+    }
+
+    function setFilterAnchor(anchor) {
+      if (filterAnchor === anchor) return;
+      filterObserver?.disconnect();
+      filterAnchor = anchor;
+      if (!anchor) {
+        filterRow?.removeAttribute?.(FILTER_ALIGNED_ATTR);
+        filterRow?.style?.removeProperty?.(FILTER_TRANSFORM_VAR);
+        filterRow?.style?.removeProperty?.(FILTER_PULL_VAR);
+        return;
+      }
+      syncFilterTransform();
+      if (filterRow) {
+        const fh = filterRow.getBoundingClientRect?.().height || 0;
+        if (fh > 0) filterRow.style?.setProperty?.(FILTER_PULL_VAR, String(-fh) + 'px');
+        filterRow.setAttribute(FILTER_ALIGNED_ATTR, '1');
+      }
+      if (typeof MutationObserver === 'function') {
+        filterObserver ||= new MutationObserver(syncFilterTransform);
+        filterObserver.observe(anchor, { attributes: true, attributeFilter: ['style'] });
+      }
+    }
+
+    function setConvHeader(el) {
+      if (convHeaderEl === el) return;
+      convHeaderEl?.removeAttribute?.(CONV_HDR_ATTR);
+      convHeaderEl = el || null;
+      if (convHeaderEl) convHeaderEl.setAttribute(CONV_HDR_ATTR, '1');
+    }
+
+    function setSharedFilter(row, trigger) {
+      if (row === filterRow && trigger === filterTrigger) return;
+      setFilterAnchor(null);
+      filterRow?.removeAttribute(FILTER_ROW_ATTR);
+      filterTrigger?.removeAttribute(FILTER_TRIGGER_ATTR);
+      filterRow = row;
+      filterTrigger = trigger;
+      if (trigger) {
+        row.setAttribute(FILTER_ROW_ATTR, '1');
+        trigger.setAttribute(FILTER_TRIGGER_ATTR, '1');
+      }
+    }
+
+    function applyVisibility(sections, fromScroll = false) {
+      if (!sections) return;
+      const searching = isSearching(sections.searchInput);
+      wasSearching = searching;
+
+      if (sections.mode === 'virtualized') {
+        const { listInner, rows } = sections;
+        const indices = rows.map(readRowIndex);
+        const sameRows = lastRows.length === rows.length && rows.every((row, i) =>
+          lastRows[i] === row && lastIndices[i] === indices[i]
+        );
+        const tab = searching ? null : activeTab;
+        if (fromScroll && sameRows && lastAppliedTab === tab) return;
+
+        const headers = rows.map(isSpacerOrConvHeader);
+        const sameGroups = sameRows && lastHeaders.every((kind, i) => kind === headers[i]);
+        const projectHeader = rows.find((row, i) => indices[i] === 0 && headers[i] === 'proj-hdr') || null;
+        const trigger = projectHeader?.querySelector('[data-testid="section-header"] [aria-haspopup="menu"]') || null;
+        const filterChanged = filterRow !== (trigger ? projectHeader : null) || filterTrigger !== trigger;
+        setSharedFilter(trigger ? projectHeader : null, trigger);
+        if (sameGroups && lastAppliedTab === tab && !filterChanged) return;
+        if (!searching && (!sameGroups || cachedConvIdx === null)) {
+          const boundaryIdx = findConversationBoundaryIndex(rows, cachedConvIdx, indices, headers);
+          if (boundaryIdx !== null && boundaryIdx > 0 && boundaryIdx !== cachedConvIdx) {
+            clearProjectHandoff();
+            projectOffsets.clear();
+            projectCopies.clear();
+            cachedConvIdx = boundaryIdx;
+          }
+        }
+        const conversationHeader = tab === 'conversations' && cachedConvIdx !== null
+          ? rows.find((row, i) => headers[i] && indices[i] === cachedConvIdx) || null
+          : null;
+        setConvHeader(conversationHeader);
+        setFilterAnchor(filterRow && conversationHeader ? conversationHeader : null);
+        lastRows = rows;
+        lastIndices = indices;
+        lastHeaders = headers;
+        lastAppliedTab = tab;
+
+        runGuardedMut(() => {
+          if (searching || cachedConvIdx === null) {
+            if (listInner.hasAttribute(TAB_ATTR)) listInner.removeAttribute(TAB_ATTR);
+            for (const row of rows) {
+              if (row.hasAttribute(GROUP_ATTR)) row.removeAttribute(GROUP_ATTR);
+              if (row.hasAttribute(HIDDEN_ATTR)) row.removeAttribute(HIDDEN_ATTR);
+            }
+            return;
+          }
+
+          if (listInner.getAttribute(TAB_ATTR) !== activeTab) listInner.setAttribute(TAB_ATTR, activeTab);
+
+          for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            const hdrKind = headers[i];
+            const idx = indices[i];
+            let group;
+            if (hdrKind === 'conv-hdr') {
+              group = 'conversations';
+            } else if (hdrKind === 'proj-hdr') {
+              group = 'projects';
+            } else if (idx !== null) {
+              group = idx >= cachedConvIdx ? 'conversations' : 'projects';
+            } else {
+              group = i >= cachedConvIdx ? 'conversations' : 'projects';
+            }
+
+            if (row.getAttribute(GROUP_ATTR) !== group) {
+              row.setAttribute(GROUP_ATTR, group);
+            }
+            if (group !== activeTab && !(activeTab === 'conversations' && row === filterRow)) {
+              if (row.getAttribute(HIDDEN_ATTR) !== '1') row.setAttribute(HIDDEN_ATTR, '1');
+            } else {
+              if (row.hasAttribute(HIDDEN_ATTR)) row.removeAttribute(HIDDEN_ATTR);
+            }
+          }
+        });
+        return;
+      }
+
+      // Fallback non-virtualized mode
+      const { projectSection, convSection } = sections;
+      runGuardedMut(() => {
+        if (searching) {
+          projectSection.removeAttribute(HIDDEN_ATTR);
+          convSection.removeAttribute(HIDDEN_ATTR);
+        } else if (activeTab === 'projects') {
+          projectSection.removeAttribute(HIDDEN_ATTR);
+          if (!convSection.hasAttribute(HIDDEN_ATTR)) convSection.setAttribute(HIDDEN_ATTR, '1');
+        } else {
+          convSection.removeAttribute(HIDDEN_ATTR);
+          if (!projectSection.hasAttribute(HIDDEN_ATTR)) projectSection.setAttribute(HIDDEN_ATTR, '1');
+        }
+      });
+    }
+
+    function updateTabUi() {
+      if (!mountEl) return;
+      const lang = TAB_LABELS[String(getLanguage?.() || 'zh-CN')] || TAB_LABELS['zh-CN'];
+      const bar = mountEl.querySelector('.ag-lite-sb-tabs');
+      if (bar && bar.getAttribute('data-active') !== activeTab) bar.setAttribute('data-active', activeTab);
+      const projBtn = mountEl.querySelector('[data-tab="projects"]');
+      const convBtn = mountEl.querySelector('[data-tab="conversations"]');
+      for (const [button, tab] of [[projBtn, 'projects'], [convBtn, 'conversations']]) {
+        if (!button) continue;
+        const selected = String(activeTab === tab);
+        if (button.textContent !== lang[tab]) button.textContent = lang[tab];
+        if (button.getAttribute('aria-selected') !== selected) button.setAttribute('aria-selected', selected);
+      }
+    }
+
+    function setTab(nextTab) {
+      if (!validTab(nextTab)) return;
+      if (activeTab === nextTab) return;
+      if (activeTab === 'projects' && !projectHandoff) saveProjectOffsets();
+      clearProjectHandoff();
+      clearAlignment();
+      activeTab = nextTab;
+      rememberTab();
+      sync();
+      if (activeTab === 'projects') beginProjectHandoff(currentSections);
+      else alignIncomingTab(currentSections);
+      if (currentSections?.listScroller) currentSections.listScroller.scrollTop = 0;
+    }
+
+    function syncMountLayout(sections) {
+      if (!mountEl) return;
+      if (isFlexGapParent(sections.mountParent)) {
+        if (mountEl.getAttribute(IN_FLEX_ATTR) !== '1') mountEl.setAttribute(IN_FLEX_ATTR, '1');
+      } else if (mountEl.hasAttribute(IN_FLEX_ATTR)) {
+        mountEl.removeAttribute(IN_FLEX_ATTR);
+      }
+    }
+
+    function ensureMountObserver(sections) {
+      if (typeof MutationObserver !== 'function') return;
+      if (mountObservedParent === sections.mountParent) return;
+      mountObserver?.disconnect();
+      mountObserver = null;
+      mountObservedParent = sections.mountParent || null;
+      if (!mountObservedParent) return;
+      mountObserver = new MutationObserver(() => {
+        if (!mountEl || !mountEl.isConnected || !currentSections) return;
+        if (
+          mountEl.parentElement === currentSections.mountParent &&
+          currentSections.mountBefore &&
+          currentSections.mountBefore.parentElement === currentSections.mountParent &&
+          !isDirectlyBefore(currentSections.mountParent, mountEl, currentSections.mountBefore)
+        ) {
+          runGuardedMut(() => {
+            currentSections.mountParent.insertBefore(mountEl, currentSections.mountBefore);
+          });
+        }
+      });
+      mountObserver.observe(mountObservedParent, { childList: true });
+    }
+
+    function ensureMount(sections) {
+      if (mountEl && (!mountEl.isConnected || mountEl.parentElement !== sections.mountParent)) {
+        try { mountEl.remove(); } catch {}
+        mountEl = null;
+      }
+      if (mountEl && mountEl.isConnected) {
+        if (
+          sections.mountBefore &&
+          sections.mountBefore.parentElement === sections.mountParent &&
+          !isDirectlyBefore(sections.mountParent, mountEl, sections.mountBefore)
+        ) {
+          runGuardedMut(() => {
+            sections.mountParent.insertBefore(mountEl, sections.mountBefore);
+          });
+        }
+        syncMountLayout(sections);
+        ensureMountObserver(sections);
+        updateTabUi();
+        return;
+      }
+
+      const doc = sections.sidebarRoot.ownerDocument;
+      doc.querySelectorAll?.(`.${SWITCHER_CLASS}`).forEach((n) => n.remove());
+
+      const wrap = markSkipI18n(doc.createElement('div'));
+      wrap.className = SWITCHER_CLASS;
+      wrap.setAttribute('data-ag-lite-owned', '1');
+
+      const bar = markSkipI18n(doc.createElement('div'));
+      bar.className = 'ag-lite-sb-tabs';
+      bar.setAttribute('role', 'tablist');
+      bar.setAttribute('data-active', activeTab);
+
+      const thumb = markSkipI18n(doc.createElement('span'));
+      thumb.className = 'ag-lite-sb-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
+      bar.appendChild(thumb);
+
+      const lang = TAB_LABELS[String(getLanguage?.() || 'zh-CN')] || TAB_LABELS['zh-CN'];
+
+      const projBtn = markSkipI18n(doc.createElement('button'));
+      projBtn.type = 'button';
+      projBtn.className = 'ag-lite-sb-tab';
+      projBtn.setAttribute('role', 'tab');
+      projBtn.setAttribute('data-tab', 'projects');
+      projBtn.textContent = lang.projects;
+      projBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setTab('projects');
+      });
+
+      const convBtn = markSkipI18n(doc.createElement('button'));
+      convBtn.type = 'button';
+      convBtn.className = 'ag-lite-sb-tab';
+      convBtn.setAttribute('role', 'tab');
+      convBtn.setAttribute('data-tab', 'conversations');
+      convBtn.textContent = lang.conversations;
+      convBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setTab('conversations');
+      });
+
+      bar.appendChild(projBtn);
+      bar.appendChild(convBtn);
+      wrap.appendChild(bar);
+
+      runGuardedMut(() => {
+        if (sections.mountBefore && sections.mountBefore.parentElement === sections.mountParent) {
+          sections.mountParent.insertBefore(wrap, sections.mountBefore);
+        } else {
+          sections.mountParent.insertBefore(wrap, sections.mountParent.firstChild);
+        }
+      });
+
+      mountEl = wrap;
+      syncMountLayout(sections);
+      ensureMountObserver(sections);
+      updateTabUi();
+    }
+
+    function sync() {
+      if (typeof document === 'undefined') return;
+      if (!isEnabled()) {
+        destroy();
+        return;
+      }
+      const sections = locateSidebarSections(document);
+      const nextList = sections?.listInner;
+      if (currentSections?.listInner !== nextList) {
+        listObserver?.disconnect();
+        listObserver = null;
+        setSharedFilter(null, null);
+        clearProjectHandoff();
+        projectOffsets.clear();
+        projectCopies.clear();
+        clearAlignment();
+        lastAppliedTab = null;
+        lastRows = [];
+        cachedConvIdx = null;
+        if (nextList && typeof MutationObserver === 'function') {
+          // Classify recycled rows during the native commit, before the next paint.
+          listObserver = new MutationObserver((records) => {
+            const changed = records.filter((rec) => {
+              if (rec.target !== nextList) {
+                return (rec.target.parentElement === nextList && !isDecorationNode(rec.target)) ||
+                  (rec.type === 'childList' && filterRow?.contains(rec.target));
+              }
+              return [...rec.addedNodes, ...rec.removedNodes].some((node) => node.nodeType === 1 && !isDecorationNode(node));
+            });
+            if (changed.length) {
+              refreshVirtualRows(changed.some((rec) => rec.type === 'childList' && rec.target !== nextList));
+            }
+          });
+          listObserver.observe(nextList, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-index'] });
+        }
+      }
+      currentSections = sections;
+      const scrollFallback = listObserver ? null : sections?.listScroller || null;
+      if (boundScroller !== scrollFallback) {
+        boundScroller?.removeEventListener?.('scroll', onScroll);
+        boundScroller = scrollFallback;
+        boundScroller?.addEventListener?.('scroll', onScroll, { passive: true });
+      }
+      if (boundSearch !== (sections?.searchInput || null)) {
+        boundSearch?.removeEventListener?.('input', onSearch);
+        boundSearch = sections?.searchInput || null;
+        boundSearch?.addEventListener?.('input', onSearch);
+      }
+      if (!sections) {
+        mountObserver?.disconnect();
+        mountObserver = null;
+        mountObservedParent = null;
+        setConvHeader(null);
+        if (mountEl) {
+          document.querySelectorAll(`[${HIDDEN_ATTR}]`).forEach((el) => el.removeAttribute(HIDDEN_ATTR));
+          mountEl.remove();
+          mountEl = null;
+        }
+        return;
+      }
+      applyVisibility(sections);
+      if (isSearching(sections.searchInput)) {
+        clearAlignment();
+        clearProjectHandoff();
+      } else {
+        updateProjectHandoff();
+        syncConversationAlignment(sections);
+      }
+      if (sections.mode === 'sections' || cachedConvIdx !== null) ensureMount(sections);
+    }
+
+    function destroy() {
+      if (scrollFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scrollFrame);
+      scrollFrame = null;
+      listObserver?.disconnect();
+      listObserver = null;
+      mountObserver?.disconnect();
+      mountObserver = null;
+      mountObservedParent = null;
+      setConvHeader(null);
+      setSharedFilter(null, null);
+      clearProjectHandoff();
+      projectOffsets.clear();
+      projectCopies.clear();
+      clearAlignment();
+      boundScroller?.removeEventListener?.('scroll', onScroll);
+      boundSearch?.removeEventListener?.('input', onSearch);
+      boundScroller = boundSearch = currentSections = null;
+      lastRows = [];
+      lastIndices = [];
+      lastHeaders = [];
+      lastAppliedTab = null;
+      wasSearching = false;
+      if (typeof document === 'undefined') return;
+      document.querySelectorAll(`[${HIDDEN_ATTR}]`).forEach((el) => el.removeAttribute(HIDDEN_ATTR));
+      document.querySelectorAll(`[${GROUP_ATTR}]`).forEach((el) => el.removeAttribute(GROUP_ATTR));
+      document.querySelectorAll(`[${CONV_HDR_ATTR}]`).forEach((el) => el.removeAttribute(CONV_HDR_ATTR));
+      document.querySelectorAll(`[${TAB_ATTR}]`).forEach((el) => el.removeAttribute(TAB_ATTR));
+      document.querySelectorAll(`.${SWITCHER_CLASS}`).forEach((el) => el.remove());
+      mountEl = null;
+      cachedConvIdx = null;
+    }
+
+    return {
+      sync,
+      setTab,
+      observesRowsAt: (node) => Boolean(listObserver && currentSections?.listInner?.contains(node)),
+      getActiveTab: () => activeTab,
+      destroy,
+    };
+  }
+
+  const api = { locateSidebarSections, findConversationBoundaryIndex, readRowIndex, createSidebarSwitcherController };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  G.__agPrismLiteSidebarSwitcher = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

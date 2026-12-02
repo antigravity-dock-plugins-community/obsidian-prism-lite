@@ -1,0 +1,16 @@
+{
+  "name": "obsidian-prism-lite",
+  "version": "1.6.4",
+  "description": "Lightweight Optical UI & GPU Motion Suite for Antigravity, streamlined from RMvdesi/obsidian-prism.",
+  "main": "index.js",
+  "license": "GPL-3.0-only",
+  "author": "RMvdesi (精简适配: HaoAn)",
+  "homepage": "https://github.com/RMvdesi/obsidian-prism",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "package": "python scripts/package.py"
+  }
+}

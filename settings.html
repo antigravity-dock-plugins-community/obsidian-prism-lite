@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Obsidian Prism Lite Settings</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--text-primary, #1B1E24);
+      font-family: var(--font-sans, "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 2px 0 12px;
+    }
+
+    .card {
+      background: var(--bg-surface, #FFFFFF);
+      border: 1px solid var(--border-hairline, #E8EAEF);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary, #1B1E24);
+    }
+
+    .card-desc {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--text-muted, #666D7A);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--bg-subtle, #F1F3F6);
+      color: var(--text-muted, #666D7A);
+      border: 1px solid var(--border-hairline, #E8EAEF);
+    }
+
+    /* Live Preview Stage */
+    .preview-box {
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline, #E8EAEF);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      min-height: 138px;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .pv-sidebar {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      border-right: 1px solid rgba(128, 138, 158, 0.16);
+    }
+
+    .pv-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 2px;
+      border-radius: 7px;
+      background: rgba(128, 138, 158, 0.14);
+      font-size: 10px;
+      text-align: center;
+    }
+
+    .pv-tab {
+      padding: 2px 4px;
+      border-radius: 5px;
+      opacity: 0.72;
+    }
+
+    .pv-tab.active {
+      opacity: 1;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .pv-row {
+      height: 10px;
+      border-radius: 4px;
+      background: rgba(128, 138, 158, 0.16);
+    }
+
+    .pv-row.sel {
+      border-left: 2px solid var(--pv-accent, #669DF6);
+      background: rgba(128, 138, 158, 0.24);
+    }
+
+    .pv-main {
+      position: relative;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+
+    .pv-ripple {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(75% 75% at 50% 60%, var(--pv-glow, rgba(102, 157, 246, 0.2)), transparent 72%);
+      opacity: 0.9;
+    }
+
+    .pv-bubble {
+      position: relative;
+      align-self: flex-end;
+      padding: 5px 10px;
+      font-size: 11px;
+      border-radius: var(--pv-r, 8px);
+      border: 1px solid rgba(128, 138, 158, 0.22);
+      background: rgba(128, 138, 158, 0.12);
+    }
+
+    .pv-composer {
+      position: relative;
+      padding: 7px 10px;
+      border-radius: var(--pv-r, 8px);
+      border: 1px solid rgba(128, 138, 158, 0.24);
+      background: rgba(128, 138, 158, 0.09);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+    }
+
+    .pv-send {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--pv-accent, #669DF6);
+      opacity: 0.92;
+    }
+
+    /* Presets & Segmented Controls */
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .preset-btn {
+      appearance: none;
+      text-align: left;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline, #E8EAEF);
+      background: var(--bg-surface-soft, #F8F9FB);
+      color: var(--text-primary, #1B1E24);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--border-strong, #CBD5E1);
+    }
+
+    .preset-btn strong { font-size: 12.5px; }
+    .preset-btn span { font-size: 11px; color: var(--text-muted, #666D7A); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+
+    @media (max-width: 560px) {
+      .grid-2, .preset-row { grid-template-columns: 1fr; }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary, #1B1E24);
+    }
+
+    .seg {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--bg-subtle, #F1F3F6);
+      border: 1px solid var(--border-hairline, #E8EAEF);
+    }
+
+    .seg-btn {
+      appearance: none;
+      flex: 1 1 auto;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted, #666D7A);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 5px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: var(--bg-surface, #FFFFFF);
+      color: var(--text-primary, #1B1E24);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      display: inline-block;
+      flex: none;
+    }
+
+    select.ctrl-select {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-hairline, #E8EAEF);
+      background: var(--bg-surface-soft, #F8F9FB);
+      color: var(--text-primary, #1B1E24);
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    /* Toggle Rows */
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      divide-y: 1px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 2px;
+      border-top: 1px solid var(--border-hairline, #E8EAEF);
+    }
+    .toggle-row:first-child { border-top: 0; padding-top: 2px; }
+    .toggle-row:last-child { padding-bottom: 2px; }
+
+    .toggle-info {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .toggle-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary, #1B1E24);
+    }
+
+    .toggle-desc {
+      font-size: 11.5px;
+      color: var(--text-muted, #666D7A);
+    }
+
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong, #CBD5E1);
+      background: var(--bg-subtle, #E2E8F0);
+      cursor: pointer;
+      flex: none;
+      padding: 0;
+      transition: background-color 160ms ease, border-color 160ms ease;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+      transition: transform 180ms cubic-bezier(.22, 1.08, .36, 1);
+    }
+
+    .switch[aria-checked="true"] {
+      background: var(--accent, #10B981);
+      border-color: transparent;
+    }
+
+    .switch[aria-checked="true"]::after {
+      transform: translateX(16px);
+    }
+
+    /* Footer Bar */
+    .save-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--bg-surface, #FFFFFF);
+      border: 1px solid var(--border-hairline, #E8EAEF);
+    }
+
+    .status-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted, #666D7A);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--ok, #10B981);
+      flex: none;
+    }
+
+    .btn-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border-hairline, #E8EAEF);
+      background: var(--bg-surface-soft, #F8F9FB);
+      color: var(--text-primary, #1B1E24);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .btn--primary {
+      background: var(--primary-bg, #2563EB);
+      color: var(--primary-text, #FFFFFF);
+      border-color: transparent;
+    }
+
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .credit-card {
+      font-size: 11.5px;
+      color: var(--text-muted, #666D7A);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+    }
+
+    .link-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      color: var(--accent, #2563EB);
+      font-size: 11.5px;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- 顶部实时预览与一键预设 -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">实时效果预览与情景预设</h3>
+          <p class="card-desc">点选下方任意方案可即时预览配色，点击底部「保存并应用」后自动刷新生效</p>
+        </div>
+        <span class="pill" id="preview-label">深空黑曜 · 跟随模型</span>
+      </div>
+
+      <div class="preview-box" id="live-preview">
+        <div class="pv-sidebar" id="pv-sidebar">
+          <div class="pv-tabs">
+            <span class="pv-tab">项目</span>
+            <span class="pv-tab active">对话</span>
+          </div>
+          <div class="pv-row sel"></div>
+          <div class="pv-row"></div>
+          <div class="pv-row" style="width:76%"></div>
+        </div>
+        <div class="pv-main" id="pv-main">
+          <div class="pv-ripple" id="pv-ripple"></div>
+          <div class="pv-bubble">帮我优化这个页面的动画手感</div>
+          <div class="pv-composer">
+            <span style="opacity:0.6">给 Antigravity 发消息…</span>
+            <span class="pv-send"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="preset-row">
+        <button type="button" class="preset-btn" data-preset="full">
+          <strong>全开光学美颜（默认）</strong>
+          <span>完整配色 + 首屏波纹 + 弹性动画 + 小工具</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="focus">
+          <strong>轻量护眼专注</strong>
+          <span>暖调配色 + 柔和动画，关掉波纹专心写代码</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="zero">
+          <strong>极速纯换肤（零动画）</strong>
+          <span>仅保留好看的配色与切面质感，动画全部关闭</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 卡片 1：外观配色与细节 -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">外观配色与细节微调</h3>
+          <p class="card-desc">四套深浅皮肤与整体材质质感</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <span class="field-label">深浅模式</span>
+          <div class="seg" data-enum="themeMode">
+            <button type="button" class="seg-btn" data-val="auto">跟随系统</button>
+            <button type="button" class="seg-btn" data-val="dark">始终深色</button>
+            <button type="button" class="seg-btn" data-val="light">始终浅色</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">深色配色方案</span>
+          <div class="seg" data-enum="palette">
+            <button type="button" class="seg-btn" data-val="obsidian"><span class="swatch" style="background:#0E0E11"></span>深空黑曜</button>
+            <button type="button" class="seg-btn" data-val="warm"><span class="swatch" style="background:#141413"></span>暖炭玄岩</button>
+            <button type="button" class="seg-btn" data-val="host">原生底色</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">浅色配色方案</span>
+          <div class="seg" data-enum="lightPreset">
+            <button type="button" class="seg-btn" data-val="crystal"><span class="swatch" style="background:#E8EEF6"></span>白昼冷晶</button>
+            <button type="button" class="seg-btn" data-val="alabaster"><span class="swatch" style="background:#EBE6DC"></span>暖白画册</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">点缀强调色</span>
+          <div class="seg" data-enum="accentTone">
+            <button type="button" class="seg-btn" data-val="follow">跟随模型</button>
+            <button type="button" class="seg-btn" data-val="cobalt"><span class="swatch" style="background:#4285F4"></span>钴蓝</button>
+            <button type="button" class="seg-btn" data-val="iris"><span class="swatch" style="background:#9B72CB"></span>鸢尾紫</button>
+            <button type="button" class="seg-btn" data-val="amber"><span class="swatch" style="background:#F2B84B"></span>琥珀金</button>
+            <button type="button" class="seg-btn" data-val="mono"><span class="swatch" style="background:#94A3B8"></span>钛银</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">圆角风格</span>
+          <div class="seg" data-enum="cornerStyle">
+            <button type="button" class="seg-btn" data-val="sharp">锐利</button>
+            <button type="button" class="seg-btn" data-val="balanced">均衡</button>
+            <button type="button" class="seg-btn" data-val="soft">圆润</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">代码等宽字体</span>
+          <select class="ctrl-select" id="codeFont-select">
+            <option value="default">软件默认字体</option>
+            <option value="jetbrains">JetBrains Mono</option>
+            <option value="cascadia">Cascadia Code</option>
+            <option value="sfmono">SF Mono</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toggle-list">
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">代码连字显示</span>
+            <span class="toggle-desc">把代码里的 ->、>= 等符号合成为连写箭头（需要字体支持）</span>
+          </div>
+          <button type="button" class="switch" data-bool="codeLigatures" role="switch" aria-checked="false"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">同步美化其他插件子面板</span>
+            <span class="toggle-desc">打开 Swarm 等子面板时自动同步当前主题颜色，防止突然闪白屏</span>
+          </div>
+          <button type="button" class="switch" data-bool="sidecarThemeSync" role="switch" aria-checked="true"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 2：首页、侧栏与实用小功能 -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">首页排版、侧栏切换与实用增强</h3>
+          <p class="card-desc">界面布局重构与顺手小工具</p>
+        </div>
+      </div>
+
+      <div class="toggle-list">
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">侧栏「项目 / 对话」滑块切换（定制）</span>
+            <span class="toggle-desc">启动时恢复上次标签。项目和对话都可使用原生显示选项，搜索时一起显示。</span>
+          </div>
+          <button type="button" class="switch" data-bool="sidebarSwitcher" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">工作室极简首页 & 输入框切面美化</span>
+            <span class="toggle-desc">让新建对话首页和聊天输入框更有立体磨砂质感</span>
+          </div>
+          <button type="button" class="switch" data-bool="composerRestyle" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">左侧栏质感美化</span>
+            <span class="toggle-desc">优化侧栏选中行高亮、悬停过渡与层次背景</span>
+          </div>
+          <button type="button" class="switch" data-bool="sidebarRestyle" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">侧栏紧凑行距</span>
+            <span class="toggle-desc">缩小对话行上下间距，一屏能看更多条记录</span>
+          </div>
+          <button type="button" class="switch" data-bool="sidebarCompact" role="switch" aria-checked="false"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">模型推理深度滑块</span>
+            <span class="toggle-desc">在模型菜单里直接拖动切换思考深度，特定模型显示反光水晶条</span>
+          </div>
+          <button type="button" class="switch" data-bool="effortSlider" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">长代码块标题吸顶 & 手动折叠</span>
+            <span class="toggle-desc">超过 48 行的代码块自动加上折叠按钮，滚动时标题栏吸在顶部</span>
+          </div>
+          <button type="button" class="switch" data-bool="codeBlockFold" role="switch" aria-checked="true"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 3：高性能显卡动效 -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">显卡动效与光效调节</h3>
+          <p class="card-desc">WebGPU 优先与离屏多线程渲染，首页和正式对话复用同一组画布</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <span class="field-label">弹性动画档位</span>
+          <div class="seg" data-enum="motionLevel">
+            <button type="button" class="seg-btn" data-val="off">关闭</button>
+            <button type="button" class="seg-btn" data-val="subtle">柔和</button>
+            <button type="button" class="seg-btn" data-val="standard">标准</button>
+            <button type="button" class="seg-btn" data-val="ultra">满血</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">光效浓淡</span>
+          <div class="seg" data-enum="ambientIntensity">
+            <button type="button" class="seg-btn" data-val="0">关闭</button>
+            <button type="button" class="seg-btn" data-val="35">微弱</button>
+            <button type="button" class="seg-btn" data-val="70">适中</button>
+            <button type="button" class="seg-btn" data-val="100">饱满</button>
+          </div>
+        </div>
+
+        <div class="field" style="grid-column: 1 / -1;">
+          <span class="field-label">动效渲染帧率</span>
+          <div class="seg" data-enum="rippleFps">
+            <button type="button" class="seg-btn" data-val="60">60 FPS（均衡省电）</button>
+            <button type="button" class="seg-btn" data-val="120">120 FPS（高刷丝滑）</button>
+            <button type="button" class="seg-btn" data-val="0">无上限（原生满帧）</button>
+          </div>
+        </div>
+
+        <div class="field" id="homeRippleStyle-field" style="grid-column: 1 / -1;">
+          <span class="field-label">首页背景动效风格</span>
+          <div class="seg" data-enum="homeRippleStyle">
+            <button type="button" class="seg-btn" data-val="glyph">点阵波纹（原版）</button>
+            <button type="button" class="seg-btn" data-val="vortex">彩点光环（弧线聚拢）</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" id="vortex-options" style="display: none; padding-top: 2px;">
+        <div class="field">
+          <span class="field-label">彩点疏密</span>
+          <div class="seg" data-enum="vortexDensity">
+            <button type="button" class="seg-btn" data-val="sparse">稀疏</button>
+            <button type="button" class="seg-btn" data-val="normal">适中</button>
+            <button type="button" class="seg-btn" data-val="official">密集原版</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">聚拢回弹力度</span>
+          <div class="seg" data-enum="vortexRush">
+            <button type="button" class="seg-btn" data-val="soft">轻盈</button>
+            <button type="button" class="seg-btn" data-val="normal">标准</button>
+            <button type="button" class="seg-btn" data-val="strong">强烈</button>
+          </div>
+        </div>
+
+        <div class="field" style="grid-column: 1 / -1;">
+          <span class="field-label">点击水波涟漪</span>
+          <div class="seg" data-enum="vortexRipple">
+            <button type="button" class="seg-btn" data-val="off">关闭</button>
+            <button type="button" class="seg-btn" data-val="gentle">轻柔</button>
+            <button type="button" class="seg-btn" data-val="normal">标准</button>
+            <button type="button" class="seg-btn" data-val="strong">强烈</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toggle-list">
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span id="pause-motion-title" class="toggle-title">窗口失焦时暂停装饰动效</span>
+            <span id="pause-motion-desc" class="toggle-desc">暂停极光、点阵、星尘和扫光。流式文字和原生界面照常更新。</span>
+          </div>
+          <button type="button" class="switch" data-bool="pauseMotionInBackground" role="switch" aria-checked="false" aria-labelledby="pause-motion-title" aria-describedby="pause-motion-desc"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">首页新建对话背景动效</span>
+            <span class="toggle-desc">可在上方切换「点阵波纹（原版）」或「彩点光环（弧线聚拢）」。进入正式对话后保留柔和辉光，Agent 工作时流动，空闲时定格。</span>
+          </div>
+          <button type="button" class="switch" data-bool="geminiRipple" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">窗口边缘状态微光提醒</span>
+            <span class="toggle-desc">AI 等待确认、报错或后台长任务完成时边缘泛微光提醒，定格后零重绘</span>
+          </div>
+          <button type="button" class="switch" data-bool="edgeAura" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <span class="toggle-title">平滑打字光标 & 微动态图标</span>
+            <span class="toggle-desc">基于 GPU 合成层的顺滑光标与轻柔微交互过渡，不阻塞主线程</span>
+          </div>
+          <button type="button" class="switch" data-bool="smoothCaret" role="switch" aria-checked="true"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部保存栏 -->
+    <div class="save-bar">
+      <div class="status-wrap">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">配置已就绪</span>
+      </div>
+      <div class="btn-group">
+        <button type="button" class="btn" id="reset-btn">恢复默认</button>
+        <button type="button" class="btn btn--primary" id="save-btn">保存并立即生效</button>
+      </div>
+    </div>
+
+    <!-- 开源署名 -->
+    <div class="card credit-card">
+      <span>外观设计与核心动效基于 <button type="button" class="link-btn" id="upstream-link">RMvdesi/obsidian-prism</button> 精简重构 · 遵循 GPL-3.0 开源协议</span>
+      <span>HaoAn 轻量适配版 · v1.6.4</span>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const DEFAULTS = {
+        themeMode: "auto",
+        palette: "obsidian",
+        lightPreset: "crystal",
+        accentTone: "follow",
+        cornerStyle: "balanced",
+        codeFont: "default",
+        codeLigatures: false,
+        ambientIntensity: 100,
+        homeLayout: "studio",
+        composerRestyle: true,
+        sidebarRestyle: true,
+        sidebarCompact: false,
+        sidebarNavFold: false,
+        sidebarSwitcher: true,
+        motionLevel: "standard",
+        rippleFps: 60,
+        pauseMotionInBackground: false,
+        geminiRipple: true,
+        homeRippleStyle: "glyph",
+        vortexDensity: "normal",
+        vortexRush: "normal",
+        vortexRipple: "normal",
+        edgeAura: true,
+        smoothCaret: true,
+        effortSlider: true,
+        codeBlockFold: true,
+        sidecarThemeSync: true,
+        language: "zh-CN"
+      };
+
+      const state = { ...DEFAULTS };
+      let hostTheme = "dark";
+      let saving = false;
+
+      const ACCENT_HEX = {
+        follow: "#4285F4",
+        cobalt: "#4285F4",
+        iris: "#9B72CB",
+        amber: "#F2B84B",
+        mono: "#94A3B8"
+      };
+
+      const PREVIEW_THEMES = {
+        obsidian_dark: { sb: "#09090B", main: "#0E0E11", fg: "#F2F3F7", name: "深空黑曜" },
+        warm_dark: { sb: "#10100F", main: "#141413", fg: "#F2EFE9", name: "暖炭玄岩" },
+        crystal_light: { sb: "#E8EEF6", main: "#F4F7FB", fg: "#161B26", name: "白昼冷晶" },
+        alabaster_light: { sb: "#EBE6DC", main: "#F6F4EE", fg: "#1E1C18", name: "暖白画册" }
+      };
+
+      function render() {
+        document.querySelectorAll("[data-enum]").forEach((group) => {
+          const key = group.getAttribute("data-enum");
+          const cur = String(state[key]);
+          group.querySelectorAll("[data-val]").forEach((btn) => {
+            btn.setAttribute("aria-pressed", String(btn.getAttribute("data-val") === cur));
+          });
+        });
+
+        document.querySelectorAll("[data-bool]").forEach((sw) => {
+          const key = sw.getAttribute("data-bool");
+          sw.setAttribute("aria-checked", String(Boolean(state[key])));
+        });
+
+        const cf = document.getElementById("codeFont-select");
+        if (cf) cf.value = state.codeFont;
+
+        // Update live preview
+        const isDark = state.themeMode === "dark" ? true : state.themeMode === "light" ? false : hostTheme !== "light";
+        const themeSpec = isDark
+          ? (state.palette === "warm" ? PREVIEW_THEMES.warm_dark : PREVIEW_THEMES.obsidian_dark)
+          : (state.lightPreset === "alabaster" ? PREVIEW_THEMES.alabaster_light : PREVIEW_THEMES.crystal_light);
+        const accentHex = ACCENT_HEX[state.accentTone] || ACCENT_HEX.follow;
+        const radius = state.cornerStyle === "sharp" ? "4px" : state.cornerStyle === "soft" ? "12px" : "8px";
+
+        const pv = document.getElementById("live-preview");
+        const sb = document.getElementById("pv-sidebar");
+        const main = document.getElementById("pv-main");
+        const ripple = document.getElementById("pv-ripple");
+        const tabs = sb.querySelector(".pv-tabs");
+        if (pv && sb && main) {
+          pv.style.setProperty("--pv-accent", accentHex);
+          pv.style.setProperty("--pv-r", radius);
+          pv.style.color = themeSpec.fg;
+          sb.style.backgroundColor = themeSpec.sb;
+          main.style.backgroundColor = themeSpec.main;
+          if (tabs) tabs.style.display = state.sidebarSwitcher ? "grid" : "none";
+          if (ripple) {
+            const amb = Number(state.ambientIntensity || 0) / 100;
+            ripple.style.display = state.geminiRipple && amb > 0 ? "block" : "none";
+            ripple.style.opacity = String(0.9 * amb);
+            if (state.homeRippleStyle === "vortex" && state.accentTone !== "mono") {
+              ripple.style.background =
+                "radial-gradient(56% 56% at 38% 48%, rgba(44, 100, 237, 0.34), transparent 70%), " +
+                "radial-gradient(52% 52% at 64% 46%, rgba(248, 66, 66, 0.28), transparent 72%), " +
+                "radial-gradient(50% 50% at 52% 68%, rgba(255, 207, 3, 0.26), transparent 70%)";
+            } else {
+              ripple.style.background = "";
+              ripple.style.setProperty("--pv-glow", accentHex + "38");
+            }
+          }
+        }
+        const styleField = document.getElementById("homeRippleStyle-field");
+        if (styleField) styleField.style.opacity = state.geminiRipple ? "1" : "0.52";
+        const vortexOptions = document.getElementById("vortex-options");
+        if (vortexOptions) {
+          vortexOptions.style.display = state.geminiRipple && state.homeRippleStyle === "vortex" ? "grid" : "none";
+        }
+        const labelEl = document.getElementById("preview-label");
+        if (labelEl) labelEl.textContent = `${themeSpec.name} · ${state.motionLevel === "off" ? "零动画" : "WebGPU 硬件加速"}`;
+
+        if (window.AGYPluginSettings?.resize) window.AGYPluginSettings.resize();
+      }
+
+      function markDirty() {
+        const dot = document.getElementById("status-dot");
+        const txt = document.getElementById("status-text");
+        if (dot) dot.style.background = "var(--warn, #F59E0B)";
+        if (txt) txt.textContent = "有未保存的改动，点击右侧保存后生效";
+      }
+
+      document.addEventListener("click", (e) => {
+        const segBtn = e.target.closest("[data-enum] [data-val]");
+        if (segBtn) {
+          const group = segBtn.closest("[data-enum]");
+          const key = group.getAttribute("data-enum");
+          const rawVal = segBtn.getAttribute("data-val");
+          state[key] = (key === "ambientIntensity" || key === "rippleFps") ? Number(rawVal) : rawVal;
+          render();
+          markDirty();
+          return;
+        }
+
+        const sw = e.target.closest(".switch[data-bool]");
+        if (sw) {
+          const key = sw.getAttribute("data-bool");
+          state[key] = !state[key];
+          if (key === "composerRestyle") state.homeLayout = state.composerRestyle ? "studio" : "off";
+          render();
+          markDirty();
+          return;
+        }
+
+        const presetBtn = e.target.closest("[data-preset]");
+        if (presetBtn) {
+          const p = presetBtn.getAttribute("data-preset");
+          if (p === "full") {
+            Object.assign(state, DEFAULTS);
+          } else if (p === "focus") {
+            Object.assign(state, DEFAULTS, {
+              palette: "warm",
+              lightPreset: "alabaster",
+              motionLevel: "subtle",
+              geminiRipple: false,
+              ambientIntensity: 35
+            });
+          } else if (p === "zero") {
+            Object.assign(state, DEFAULTS, {
+              motionLevel: "off",
+              geminiRipple: false,
+              edgeAura: false,
+              smoothCaret: false,
+              ambientIntensity: 0
+            });
+          }
+          render();
+          markDirty();
+        }
+      });
+
+      document.getElementById("codeFont-select")?.addEventListener("change", (e) => {
+        state.codeFont = e.target.value;
+        render();
+        markDirty();
+      });
+
+      document.getElementById("reset-btn")?.addEventListener("click", () => {
+        Object.assign(state, DEFAULTS);
+        render();
+        markDirty();
+      });
+
+      document.getElementById("save-btn")?.addEventListener("click", async () => {
+        if (saving) return;
+        saving = true;
+        const btn = document.getElementById("save-btn");
+        const dot = document.getElementById("status-dot");
+        const txt = document.getElementById("status-text");
+        if (btn) btn.disabled = true;
+        if (txt) txt.textContent = "正在保存并热重载插件…";
+        try {
+          if (window.AGYPluginSettings?.save) {
+            await window.AGYPluginSettings.save({ ...state }, { restartIfRunning: true, silent: false });
+          }
+          if (dot) dot.style.background = "var(--ok, #10B981)";
+          if (txt) txt.textContent = "已保存并应用";
+        } catch (err) {
+          if (dot) dot.style.background = "var(--danger, #DC2626)";
+          if (txt) txt.textContent = "保存失败：" + (err?.message || String(err));
+        } finally {
+          saving = false;
+          if (btn) btn.disabled = false;
+        }
+      });
+
+      document.getElementById("upstream-link")?.addEventListener("click", () => {
+        const url = "https://github.com/RMvdesi/obsidian-prism";
+        if (window.AGYPluginSettings?.openExternalUrl) {
+          window.AGYPluginSettings.openExternalUrl(url);
+        } else {
+          window.open(url, "_blank", "noopener");
+        }
+      });
+
+      if (window.AGYPluginSettings) {
+        window.AGYPluginSettings.onReady(({ settings, theme }) => {
+          if (theme === "light" || theme === "dark") hostTheme = theme;
+          if (settings && typeof settings === "object") {
+            Object.assign(state, DEFAULTS, settings);
+          }
+          render();
+        });
+        window.AGYPluginSettings.onThemeChange((nextTheme) => {
+          if (nextTheme === "light" || nextTheme === "dark") {
+            hostTheme = nextTheme;
+            render();
+          }
+        });
+      } else {
+        render();
+      }
+    })();
+  </script>
+</body>
+</html>

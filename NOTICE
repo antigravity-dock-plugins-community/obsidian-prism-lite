@@ -1,0 +1,34 @@
+Obsidian Prism Lite (黑曜棱镜轻量版) — Lightweight Optical UI & GPU Motion Suite for Antigravity
+Derived from: Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
+Original Copyright (C) 2026 RMvdesi
+Modifications for Obsidian Prism Lite (C) 2026 HaoAn (2026-11-22)
+
+================================================================================
+1. LICENSE & DERIVATIVE OBLIGATIONS (GNU GPL v3.0 + Section 7 Attribution)
+================================================================================
+
+This project is a streamlined, modular adaptation of RMvdesi/obsidian-prism and
+is licensed under the GNU General Public License v3.0 (GPL-3.0-only).
+See `LICENSE` in the root directory for the full license text.
+
+Summary of modifications from upstream Obsidian Prism (2026-11-22):
+  - Adapted runtime and lifecycle to AGY Plugin Manager (`node-cdp` daemon,
+    `agy-plugin.json`, self-contained `settings.html` + `settings.json`).
+  - Removed overlapping modules (512K telemetry/quota, host i18n, Omni file
+    viewer, thought translator, desktop mascots, pointer rim glow, streaming
+    ink fade, navigation outline, context menus, inline diff, and Chat space).
+  - Added Gemini-style 3-stage WebGL2 home ripple lifecycle (`idle` ->
+    `thinking` -> `settled` 0fps/0x0 VRAM reclaim).
+  - Added lightweight native sidebar Projects / Conversations segmented toggle.
+
+================================================================================
+2. UPSTREAM & THIRD-PARTY NOTICES
+================================================================================
+
+Original Project:
+  - Obsidian Prism — Copyright (C) 2026 RMvdesi (https://github.com/RMvdesi/obsidian-prism)
+    Licensed under GPL-3.0-only.
+
+Upstream MIT components preserved in `THIRD_PARTY_NOTICES.md`:
+  - 0DNANCY/agy-claude-style (MIT License)
+  - LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider (MIT License)
