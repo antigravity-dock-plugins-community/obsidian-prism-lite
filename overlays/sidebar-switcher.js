@@ -36,7 +36,7 @@
       repo: '仓库',
       location: '环境',
       status: '状态',
-      none: '无',
+      none: '对话',
       conversations: '对话',
     },
     'zh-TW': {
@@ -44,7 +44,7 @@
       repo: '倉庫',
       location: '環境',
       status: '狀態',
-      none: '無',
+      none: '對話',
       conversations: '對話',
     },
     en: {
@@ -52,7 +52,56 @@
       repo: 'Repos',
       location: 'Environments',
       status: 'Status',
-      none: 'None',
+      none: 'Chats',
+      conversations: 'Chats',
+    },
+  };
+
+  const NATIVE_GROUP_LABELS = {
+    'zh-CN': {
+      'status-blocked': '等待输入',
+      'status-in-progress': '进行中',
+      'status-unread': '未读',
+      'status-idle': '空闲',
+      'location-local': '此电脑',
+      'location-cloud': '远程',
+      standalone: '对话',
+      conversations: '对话',
+      'needs input': '等待输入',
+      blocked: '已阻止',
+      running: '进行中',
+      'in progress': '进行中',
+      unread: '未读',
+      idle: '空闲',
+      'this computer': '此电脑',
+      remote: '远程',
+    },
+    'zh-TW': {
+      'status-blocked': '等待輸入',
+      'status-in-progress': '進行中',
+      'status-unread': '未讀',
+      'status-idle': '空閒',
+      'location-local': '此電腦',
+      'location-cloud': '遠端',
+      standalone: '對話',
+      conversations: '對話',
+      'needs input': '等待輸入',
+      blocked: '已封鎖',
+      running: '進行中',
+      'in progress': '進行中',
+      unread: '未讀',
+      idle: '空閒',
+      'this computer': '此電腦',
+      remote: '遠端',
+    },
+    en: {
+      'status-blocked': 'Needs Input',
+      'status-in-progress': 'In Progress',
+      'status-unread': 'Unread',
+      'status-idle': 'Idle',
+      'location-local': 'This Computer',
+      'location-cloud': 'Remote',
+      standalone: 'Chats',
       conversations: 'Chats',
     },
   };
@@ -327,17 +376,23 @@
       sidebarPreference.updatedAt >= 0 ? sidebarPreference : null;
     if (!validTab(local?.tab) || !Number.isSafeInteger(local.updatedAt) || local.updatedAt < 0) local = null;
     const preferred = local && (!stored || local.updatedAt > stored.updatedAt) ? local : stored;
+    const activeTabByGroup = Object.create(null);
     let activeTab = preferred?.tab || 'conversations';
+    activeTabByGroup.project = activeTab;
+    activeTabByGroup.repo = activeTab;
     let lastPreferenceAt = preferred?.updatedAt || 0;
     if (preferred === local && local) rememberTab();
 
     function rememberTab() {
-      lastPreferenceAt = Math.max(Date.now(), lastPreferenceAt + 1);
-      const value = { tab: activeTab, updatedAt: lastPreferenceAt };
-      try {
-        if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-      } catch {}
-      try { savePreference(value); } catch {}
+      if (currentGroupBy === 'project' || currentGroupBy === 'repo') {
+        if (!validTab(activeTab)) return;
+        lastPreferenceAt = Math.max(Date.now(), lastPreferenceAt + 1);
+        const value = { tab: activeTab, updatedAt: lastPreferenceAt };
+        try {
+          if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+        } catch {}
+        try { savePreference(value); } catch {}
+      }
     }
 
     let mountEl = null;
@@ -365,6 +420,9 @@
     let lastAppliedTab = null;
     let currentGroupBy = 'project';
     let lastAppliedGroupBy = null;
+    let currentTabs = [];
+    let activeTabObj = null;
+    let lastTabsSig = '';
 
     const isSearching = (input) => Boolean(input && String(input.value || '').trim());
     let wasSearching = false;
@@ -376,12 +434,10 @@
     };
 
     function syncConversationAlignment(sections) {
-      if (!sections || sections.mode !== 'virtualized' || activeTab !== 'conversations' ||
-          isSearching(sections.searchInput) || cachedConvIdx === null) {
-        return;
-      }
+      if (!sections || sections.mode !== 'virtualized' || isSearching(sections.searchInput)) return;
+      if (!activeTabObj || activeTabObj.keepOuterHeader || !(activeTabObj.headerIdx > 0)) return;
       if (!alignment || alignment.list !== sections.listInner || alignment.anchor !== convHeaderEl) {
-        alignIncomingTab(sections);
+        alignIncomingTab(sections, activeTabObj.headerIdx);
       } else {
         alignment.update();
       }
@@ -395,7 +451,7 @@
       syncConversationAlignment(sections);
       alignment?.update();
       updateProjectHandoff();
-      if (cachedConvIdx !== null || currentGroupBy !== 'project' || sections.rows.length > 0) {
+      if (currentTabs.length > 0 || sections.rows.length > 0) {
         ensureMount(sections);
       }
     }
@@ -420,19 +476,22 @@
       alignment = null;
     }
 
-    function alignIncomingTab(sections) {
+    function alignIncomingTab(sections, explicitIndex = null) {
       if (sections?.mode !== 'virtualized' || isSearching(sections.searchInput)) return;
       const list = sections.listInner;
-      const index = activeTab === 'projects' ? 0 : cachedConvIdx;
+      const index = explicitIndex !== null
+        ? explicitIndex
+        : (activeTab === 'projects' ? 0 : (activeTabObj && !activeTabObj.keepOuterHeader && activeTabObj.headerIdx > 0 ? activeTabObj.headerIdx : cachedConvIdx));
       const anchor = index === null ? null : sections.rows.find((row) => readRowIndex(row) === index);
       if (!anchor || !list.style?.setProperty) return;
       if (alignment && (alignment.list !== list || alignment.anchor !== anchor)) {
         clearAlignment();
       }
+      const isSecondarySticky = Boolean(index > 0 && (!activeTabObj || !activeTabObj.keepOuterHeader));
       let prior = null;
       const update = () => {
         const connected = anchor.parentElement === list && readRowIndex(anchor) === index;
-        const stickyAnchor = connected && activeTab === 'conversations' && anchor.style?.position === 'sticky';
+        const stickyAnchor = connected && isSecondarySticky && anchor.style?.position === 'sticky';
         const nativeOffset = connected ? readNativeOffset(anchor) : 0;
         const filterHeight = filterRow?.getBoundingClientRect?.().height || 0;
         if (filterRow && filterHeight > 0) {
@@ -445,7 +504,7 @@
         if (stickyAnchor) {
           if (settledConvOffset <= 0 && filterHeight > 0) settledConvOffset = filterHeight;
           effectiveOffset = settledConvOffset;
-        } else if (nativeOffset > 0 && activeTab === 'conversations') {
+        } else if (nativeOffset > 0 && isSecondarySticky) {
           if (filterHeight > 0) {
             if (Math.abs(nativeOffset - filterHeight) <= 2) settledConvOffset = nativeOffset;
           } else if (settledConvOffset === 0 || nativeOffset < settledConvOffset) {
@@ -651,17 +710,140 @@
       }
     }
 
-    function shouldHideFlatGroupedRow(row, idx, reactInfo, keepHeaderRow) {
-      if (!row || row === keepHeaderRow) return false;
-      const item = reactInfo?.items && idx !== null ? reactInfo.items[idx] : null;
-      if (item) {
-        return item.type === 'header' || item.type === 'spacer' || item.type === 'show-more' ||
-          item.type === 'empty-placeholder' || item.type === 'section-header';
+    function resolveNativeGroupLabel(id, rawTitle, row, langCode) {
+      const nativeMap = NATIVE_GROUP_LABELS[langCode] || NATIVE_GROUP_LABELS['zh-CN'];
+      if (row) {
+        const hdrSpan = row.querySelector?.('[data-testid="section-header"] h2 span.truncate, [data-testid="section-header"] h2 span');
+        const hdrText = String(hdrSpan?.textContent || '').trim();
+        if (hdrText) return hdrText;
+        const projSpan = row.querySelector?.('[data-testid="project-header"] span.truncate, [data-testid="project-header"] span');
+        const projText = String(projSpan?.textContent || '').trim();
+        if (projText) return projText;
+        const rawHdr = row.querySelector?.('[data-testid="section-header"]');
+        if (rawHdr && !rawHdr.firstElementChild) {
+          const plain = String(rawHdr.textContent || '').trim();
+          if (plain) return plain;
+        }
       }
-      if (row.querySelector?.('[data-testid="project-header"], [data-testid="section-header"]')) return true;
-      const dropId = row.getAttribute?.('data-sidebar-section-drop-id') || '';
-      if (dropId && !row.querySelector?.('[data-testid="conversation-row-sidebar"], .agy-sidebar-row')) return true;
-      return false;
+      const key = String(id || '').toLowerCase();
+      if (nativeMap[key]) return nativeMap[key];
+      const titleKey = String(rawTitle || '').trim().toLowerCase();
+      if (nativeMap[titleKey]) return nativeMap[titleKey];
+      return String(rawTitle || id || '').trim() || id;
+    }
+
+    function buildTabsForGroupBy(groupBy, reactInfo, rows, indices, headers, boundaryIdx, langCode) {
+      const lang = TAB_LABELS[langCode] || TAB_LABELS['zh-CN'];
+      const rowByIndex = new Map();
+      for (let i = 0; i < rows.length; i++) {
+        if (indices[i] !== null) rowByIndex.set(indices[i], rows[i]);
+      }
+
+      if (groupBy === 'project' || groupBy === 'repo') {
+        const groupLabel = lang[groupBy] || lang.project;
+        if (boundaryIdx !== null && boundaryIdx > 0) {
+          return [
+            { id: 'projects', label: groupLabel, startIdx: 0, endIdx: boundaryIdx - 1, headerIdx: 0, keepOuterHeader: false },
+            { id: 'conversations', label: lang.conversations, startIdx: boundaryIdx, endIdx: Infinity, headerIdx: boundaryIdx, keepOuterHeader: false },
+          ];
+        }
+        return [
+          { id: 'projects', label: groupLabel, startIdx: 0, endIdx: Infinity, headerIdx: 0, keepOuterHeader: false },
+        ];
+      }
+
+      if (groupBy === 'none') {
+        return [
+          { id: 'conversations', label: lang.none, startIdx: 0, endIdx: Infinity, headerIdx: 0, keepOuterHeader: false },
+        ];
+      }
+
+      if (reactInfo?.items) {
+        const items = reactInfo.items;
+        if (groupBy === 'status') {
+          const statusSections = [];
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (!it || it.type !== 'section-header') continue;
+            const sid = String(it.sectionId || it.id || '');
+            if (sid.startsWith('section-status-') || sid.startsWith('status-') || sid === 'section-standalone' || sid === 'standalone') {
+              statusSections.push({ idx: i, item: it });
+            }
+          }
+          if (statusSections.length > 0) {
+            return statusSections.map((entry, k) => {
+              const rawId = String(entry.item.sectionId || entry.item.id || '');
+              const normId = rawId === 'section-standalone' || rawId === 'standalone'
+                ? 'conversations'
+                : rawId.replace(/^section-/, '');
+              const startIdx = k === 0 ? 0 : entry.idx;
+              const endIdx = k + 1 < statusSections.length ? statusSections[k + 1].idx - 1 : Infinity;
+              const rawTitle = typeof entry.item.title === 'string' ? entry.item.title : (entry.item.dataTitle || entry.item.label || normId);
+              return {
+                id: normId,
+                label: resolveNativeGroupLabel(normId, rawTitle, rowByIndex.get(entry.idx), langCode),
+                startIdx,
+                endIdx,
+                headerIdx: entry.idx,
+                keepOuterHeader: false,
+              };
+            });
+          }
+        }
+
+        // Location mode or legacy status mode with `type: 'header'` items inside main-section-header
+        const subGroups = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (!it) continue;
+          if (it.type === 'header') {
+            const id = String(it.id || `group-${i}`).replace(/^header-/, '');
+            subGroups.push({ idx: i, id, rawTitle: it.label || it.title || id, isStandalone: false });
+          } else if (it.type === 'section-header' && (it.sectionId === 'standalone' || it.id === 'section-standalone')) {
+            subGroups.push({ idx: i, id: 'conversations', rawTitle: 'Conversations', isStandalone: true });
+          }
+        }
+        if (subGroups.length > 0) {
+          return subGroups.map((entry, k) => {
+            const nextIdx = k + 1 < subGroups.length ? subGroups[k + 1].idx : Infinity;
+            const endIdx = nextIdx === Infinity ? Infinity : nextIdx - 1;
+            return {
+              id: entry.id,
+              label: resolveNativeGroupLabel(entry.id, entry.rawTitle, rowByIndex.get(entry.idx), langCode),
+              startIdx: entry.idx,
+              endIdx,
+              headerIdx: entry.idx,
+              keepOuterHeader: !entry.isStandalone,
+            };
+          });
+        }
+      }
+
+      // DOM fallback when React items are unavailable (e.g. unit tests)
+      const domSections = [];
+      for (let i = 0; i < rows.length; i++) {
+        if (!headers[i]) continue;
+        const hdr = rows[i].querySelector?.('[data-testid="section-header"]');
+        const sid = hdr?.getAttribute?.('data-section-id') || rows[i].getAttribute?.('data-sidebar-section-drop-id') || `sec-${i}`;
+        const id = sid === 'standalone' || sid === 'section-standalone' ? 'conversations' : sid.replace(/^section-/, '');
+        const rawTitle = hdr?.getAttribute?.('data-title') || hdr?.textContent || id;
+        const idx = indices[i] !== null ? indices[i] : i;
+        domSections.push({ idx, id, rawTitle, row: rows[i] });
+      }
+      if (domSections.length >= 2) {
+        return domSections.map((entry, k) => ({
+          id: entry.id,
+          label: resolveNativeGroupLabel(entry.id, entry.rawTitle, entry.row, langCode),
+          startIdx: k === 0 ? 0 : entry.idx,
+          endIdx: k + 1 < domSections.length ? domSections[k + 1].idx - 1 : Infinity,
+          headerIdx: entry.idx,
+          keepOuterHeader: false,
+        }));
+      }
+
+      return [
+        { id: groupBy, label: lang[groupBy] || lang.project, startIdx: 0, endIdx: Infinity, headerIdx: 0, keepOuterHeader: false },
+      ];
     }
 
     function applyVisibility(sections, fromScroll = false) {
@@ -686,9 +868,6 @@
         const sameRows = lastRows.length === rows.length && rows.every((row, i) =>
           lastRows[i] === row && lastIndices[i] === indices[i]
         );
-        const tab = searching ? null : activeTab;
-        if (fromScroll && sameRows && lastAppliedTab === tab && !groupByChanged && lastAppliedGroupBy === currentGroupBy) return;
-
         const headers = rows.map(isSpacerOrConvHeader);
         const sameGroups = sameRows && !groupByChanged && lastHeaders.every((kind, i) => kind === headers[i]);
         if (!searching && (!sameGroups || cachedConvIdx === null || reactInfo?.items)) {
@@ -707,29 +886,54 @@
             cachedConvIdx = boundaryIdx;
           }
         }
+
+        const langCode = String(getLanguage?.() || 'zh-CN');
+        const nextTabs = buildTabsForGroupBy(currentGroupBy, reactInfo, rows, indices, headers, cachedConvIdx, langCode);
+        const tabsSig = nextTabs.map((t) => `${t.id}:${t.label}:${t.startIdx}:${t.endIdx}`).join('|');
+        const preferredId = activeTabByGroup[currentGroupBy];
+        let nextActiveTabObj = nextTabs.find((t) => t.id === (groupByChanged ? preferredId : activeTab)) ||
+          nextTabs.find((t) => t.id === preferredId) ||
+          nextTabs[0];
+        activeTab = nextActiveTabObj.id;
+        activeTabByGroup[currentGroupBy] = activeTab;
+        currentTabs = nextTabs;
+        activeTabObj = nextActiveTabObj;
+
+        const tab = searching ? null : activeTab;
+        if (fromScroll && sameRows && lastAppliedTab === tab && !groupByChanged &&
+            lastAppliedGroupBy === currentGroupBy && tabsSig === lastTabsSig) {
+          return;
+        }
+
         const filterSourceRow = rows.find((row) =>
           Boolean(row.querySelector?.('[data-testid="section-header"] [aria-haspopup="menu"], [data-testid="customize-sidebar-button"]'))
         ) || null;
         const trigger = filterSourceRow?.querySelector?.('[data-testid="section-header"] [aria-haspopup="menu"], [data-testid="customize-sidebar-button"]') || null;
-        const hasSplitSections = cachedConvIdx !== null;
-        const conversationHeader = hasSplitSections && tab === 'conversations'
-          ? rows.find((row, i) => headers[i] && indices[i] === cachedConvIdx) || null
+        const needsFilterOverlay = nextTabs.length > 1 && !nextActiveTabObj.keepOuterHeader && nextActiveTabObj.headerIdx > 0;
+        const targetHeaderRow = needsFilterOverlay
+          ? rows.find((row, i) => (indices[i] !== null ? indices[i] : i) === nextActiveTabObj.headerIdx) || null
           : null;
-        const effectiveFilterRow = hasSplitSections && trigger && filterSourceRow !== conversationHeader ? filterSourceRow : null;
+        const effectiveFilterRow = needsFilterOverlay && trigger && filterSourceRow && filterSourceRow !== targetHeaderRow
+          ? filterSourceRow
+          : null;
         const effectiveTrigger = effectiveFilterRow ? trigger : null;
         const filterChanged = filterRow !== effectiveFilterRow || filterTrigger !== effectiveTrigger;
         setSharedFilter(effectiveFilterRow, effectiveTrigger);
-        if (sameGroups && lastAppliedTab === tab && lastAppliedGroupBy === currentGroupBy && !filterChanged) return;
-        setConvHeader(conversationHeader);
-        setFilterAnchor(effectiveFilterRow && conversationHeader ? conversationHeader : null);
+        if (sameGroups && lastAppliedTab === tab && lastAppliedGroupBy === currentGroupBy &&
+            tabsSig === lastTabsSig && !filterChanged) {
+          return;
+        }
+        setConvHeader(targetHeaderRow);
+        setFilterAnchor(effectiveFilterRow && targetHeaderRow ? targetHeaderRow : null);
         lastRows = rows;
         lastIndices = indices;
         lastHeaders = headers;
         lastAppliedTab = tab;
         lastAppliedGroupBy = currentGroupBy;
+        lastTabsSig = tabsSig;
 
         runGuardedMut(() => {
-          if (searching) {
+          if (searching || nextTabs.length <= 1) {
             if (listInner.hasAttribute(TAB_ATTR)) listInner.removeAttribute(TAB_ATTR);
             for (const row of rows) {
               if (row.hasAttribute(GROUP_ATTR)) row.removeAttribute(GROUP_ATTR);
@@ -738,53 +942,21 @@
             return;
           }
 
-          if (!hasSplitSections) {
-            if (currentGroupBy === 'none' || activeTab === 'projects') {
-              if (listInner.hasAttribute(TAB_ATTR)) listInner.removeAttribute(TAB_ATTR);
-              for (const row of rows) {
-                if (row.hasAttribute(GROUP_ATTR)) row.removeAttribute(GROUP_ATTR);
-                if (row.hasAttribute(HIDDEN_ATTR)) row.removeAttribute(HIDDEN_ATTR);
-              }
-              return;
-            }
-            // Grouped modes without standalone section (e.g. location/status): on Conversations tab,
-            // flatten into a pure conversation list while keeping the top filter header visible.
-            if (listInner.getAttribute(TAB_ATTR) !== activeTab) listInner.setAttribute(TAB_ATTR, activeTab);
-            for (let i = 0; i < rows.length; i++) {
-              const row = rows[i];
-              const idx = indices[i];
-              if (row.getAttribute(GROUP_ATTR) !== 'conversations') row.setAttribute(GROUP_ATTR, 'conversations');
-              const hide = shouldHideFlatGroupedRow(row, idx, reactInfo, filterSourceRow);
-              if (hide) {
-                if (row.getAttribute(HIDDEN_ATTR) !== '1') row.setAttribute(HIDDEN_ATTR, '1');
-              } else if (row.hasAttribute(HIDDEN_ATTR)) {
-                row.removeAttribute(HIDDEN_ATTR);
-              }
-            }
-            return;
-          }
-
           if (listInner.getAttribute(TAB_ATTR) !== activeTab) listInner.setAttribute(TAB_ATTR, activeTab);
 
           for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
-            const hdrKind = headers[i];
-            const idx = indices[i];
-            let group;
-            if (hdrKind === 'conv-hdr') {
-              group = 'conversations';
-            } else if (hdrKind === 'proj-hdr') {
-              group = 'projects';
-            } else if (idx !== null) {
-              group = idx >= cachedConvIdx ? 'conversations' : 'projects';
-            } else {
-              group = i >= cachedConvIdx ? 'conversations' : 'projects';
-            }
+            const idx = indices[i] !== null ? indices[i] : i;
+            const item = reactInfo?.items ? reactInfo.items[idx] : null;
+            const inRange = idx >= nextActiveTabObj.startIdx && idx <= nextActiveTabObj.endIdx && item?.type !== 'spacer';
+            const keepOuter = Boolean(nextActiveTabObj.keepOuterHeader && row === filterSourceRow);
+            const isMatchingTab = inRange || keepOuter;
+            const group = isMatchingTab ? activeTab : 'inactive';
 
             if (row.getAttribute(GROUP_ATTR) !== group) {
               row.setAttribute(GROUP_ATTR, group);
             }
-            if (group !== activeTab && !(activeTab === 'conversations' && row === filterRow)) {
+            if (!isMatchingTab && row !== effectiveFilterRow) {
               if (row.getAttribute(HIDDEN_ATTR) !== '1') row.setAttribute(HIDDEN_ATTR, '1');
             } else {
               if (row.hasAttribute(HIDDEN_ATTR)) row.removeAttribute(HIDDEN_ATTR);
@@ -810,38 +982,81 @@
       });
     }
 
-    function updateTabUi() {
-      if (!mountEl) return;
+    function getEffectiveTabs() {
+      if (currentTabs.length > 0) return currentTabs;
       const lang = TAB_LABELS[String(getLanguage?.() || 'zh-CN')] || TAB_LABELS['zh-CN'];
-      const groupLabel = lang[currentGroupBy] || lang.project;
-      const bar = mountEl.querySelector('.ag-lite-sb-tabs');
-      if (bar && bar.getAttribute('data-active') !== activeTab) bar.setAttribute('data-active', activeTab);
-      if (bar && bar.getAttribute('data-group-by') !== currentGroupBy) bar.setAttribute('data-group-by', currentGroupBy);
-      const projBtn = mountEl.querySelector('[data-tab="projects"]');
-      const convBtn = mountEl.querySelector('[data-tab="conversations"]');
-      if (projBtn) {
-        const selected = String(activeTab === 'projects');
-        if (projBtn.textContent !== groupLabel) projBtn.textContent = groupLabel;
-        if (projBtn.getAttribute('aria-selected') !== selected) projBtn.setAttribute('aria-selected', selected);
+      return [
+        { id: 'projects', label: lang[currentGroupBy] || lang.project, startIdx: 0, endIdx: 0, headerIdx: 0, keepOuterHeader: false },
+        { id: 'conversations', label: lang.conversations, startIdx: 0, endIdx: Infinity, headerIdx: 0, keepOuterHeader: false },
+      ];
+    }
+
+    function syncTabButtons(doc, bar, tabs) {
+      const existing = Array.from(bar.querySelectorAll?.('[data-tab]') || []);
+      const sameStructure = existing.length === tabs.length && existing.every((btn, i) => btn.getAttribute('data-tab') === tabs[i].id);
+      if (sameStructure) {
+        for (let i = 0; i < tabs.length; i++) {
+          const btn = existing[i];
+          const tab = tabs[i];
+          const selected = String(activeTab === tab.id);
+          if (btn.textContent !== tab.label) btn.textContent = tab.label;
+          if (btn.getAttribute('aria-selected') !== selected) btn.setAttribute('aria-selected', selected);
+        }
+        return;
       }
-      if (convBtn) {
-        const selected = String(activeTab === 'conversations');
-        if (convBtn.textContent !== lang.conversations) convBtn.textContent = lang.conversations;
-        if (convBtn.getAttribute('aria-selected') !== selected) convBtn.setAttribute('aria-selected', selected);
+      for (const btn of existing) btn.remove();
+      for (let i = 0; i < tabs.length; i++) {
+        const tab = tabs[i];
+        const btn = markSkipI18n(doc.createElement('button'));
+        btn.type = 'button';
+        btn.className = 'ag-lite-sb-tab';
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('data-tab', tab.id);
+        btn.setAttribute('aria-selected', String(activeTab === tab.id));
+        btn.textContent = tab.label;
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setTab(tab.id);
+        });
+        bar.appendChild(btn);
       }
     }
 
+    function updateTabUi() {
+      if (!mountEl) return;
+      const tabs = getEffectiveTabs();
+      const activeIdx = Math.max(0, tabs.findIndex((t) => t.id === activeTab));
+      const bar = mountEl.querySelector('.ag-lite-sb-tabs');
+      if (!bar) return;
+      const doc = mountEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
+      if (doc) syncTabButtons(doc, bar, tabs);
+      if (bar.getAttribute('data-active') !== activeTab) bar.setAttribute('data-active', activeTab);
+      if (bar.getAttribute('data-count') !== String(tabs.length)) bar.setAttribute('data-count', String(tabs.length));
+      if (bar.getAttribute('data-group-by') !== currentGroupBy) bar.setAttribute('data-group-by', currentGroupBy);
+      bar.style?.setProperty?.('--ag-lite-sb-count', String(tabs.length));
+      bar.style?.setProperty?.('--ag-lite-sb-active-idx', String(activeIdx));
+    }
+
     function setTab(nextTab) {
-      if (!validTab(nextTab)) return;
+      const tabs = getEffectiveTabs();
+      const target = tabs.find((t) => t.id === nextTab);
+      if (!target && !validTab(nextTab)) return;
       if (activeTab === nextTab) return;
-      if (activeTab === 'projects' && !projectHandoff) saveProjectOffsets();
+      if ((currentGroupBy === 'project' || currentGroupBy === 'repo') && activeTab === 'projects' && !projectHandoff) {
+        saveProjectOffsets();
+      }
       clearProjectHandoff();
       clearAlignment();
       activeTab = nextTab;
+      activeTabByGroup[currentGroupBy] = nextTab;
       rememberTab();
       sync();
-      if (activeTab === 'projects') beginProjectHandoff(currentSections);
-      else alignIncomingTab(currentSections);
+      if ((currentGroupBy === 'project' || currentGroupBy === 'repo') && activeTab === 'projects') {
+        beginProjectHandoff(currentSections);
+      } else if (activeTabObj && !activeTabObj.keepOuterHeader && activeTabObj.headerIdx > 0) {
+        alignIncomingTab(currentSections, activeTabObj.headerIdx);
+      }
       if (currentSections?.listScroller) currentSections.listScroller.scrollTop = 0;
     }
 
@@ -915,34 +1130,7 @@
       thumb.setAttribute('aria-hidden', 'true');
       bar.appendChild(thumb);
 
-      const lang = TAB_LABELS[String(getLanguage?.() || 'zh-CN')] || TAB_LABELS['zh-CN'];
-
-      const projBtn = markSkipI18n(doc.createElement('button'));
-      projBtn.type = 'button';
-      projBtn.className = 'ag-lite-sb-tab';
-      projBtn.setAttribute('role', 'tab');
-      projBtn.setAttribute('data-tab', 'projects');
-      projBtn.textContent = lang[currentGroupBy] || lang.project;
-      projBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setTab('projects');
-      });
-
-      const convBtn = markSkipI18n(doc.createElement('button'));
-      convBtn.type = 'button';
-      convBtn.className = 'ag-lite-sb-tab';
-      convBtn.setAttribute('role', 'tab');
-      convBtn.setAttribute('data-tab', 'conversations');
-      convBtn.textContent = lang.conversations;
-      convBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setTab('conversations');
-      });
-
-      bar.appendChild(projBtn);
-      bar.appendChild(convBtn);
+      syncTabButtons(doc, bar, getEffectiveTabs());
       wrap.appendChild(bar);
 
       runGuardedMut(() => {
@@ -1027,7 +1215,7 @@
         updateProjectHandoff();
         syncConversationAlignment(sections);
       }
-      if (sections.mode === 'sections' || cachedConvIdx !== null || currentGroupBy !== 'project' || sections.rows?.length > 0) {
+      if (sections.mode === 'sections' || cachedConvIdx !== null || currentTabs.length > 0 || sections.rows?.length > 0) {
         ensureMount(sections);
       }
     }
@@ -1055,6 +1243,9 @@
       lastAppliedTab = null;
       lastAppliedGroupBy = null;
       currentGroupBy = 'project';
+      currentTabs = [];
+      activeTabObj = null;
+      lastTabsSig = '';
       wasSearching = false;
       if (typeof document === 'undefined') return;
       document.querySelectorAll(`[${HIDDEN_ATTR}]`).forEach((el) => el.removeAttribute(HIDDEN_ATTR));

@@ -55,7 +55,7 @@
     return `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`.toUpperCase();
   }
 
-  function mount(cssText, settings, version = '1.6.6', sidebarPreference = null) {
+  function mount(cssText, settings, version = '1.6.7', sidebarPreference = null) {
     if (typeof document === 'undefined') return null;
 
     // Clean any previous mount first

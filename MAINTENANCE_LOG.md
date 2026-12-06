@@ -1,5 +1,30 @@
 # Maintenance Log — obsidian-prism-lite
 
+## [v1.6.7] - 2026-12-06 15:22
+
+### Summary
+
+- 改造侧栏顶部滑块，使其根据 Antigravity 当前选中的分组方式动态切换为原生分组列表本身：
+  - `overlays/sidebar-switcher.js`：重构 `buildTabsForGroupBy`、`syncTabButtons` 与 `applyVisibility`，在 `状态`（`status`）模式下直接读取原生分组段落（如 `进行中` / `空闲` / `等待输入` / `未读`）并生成对应滑块标签；在 `环境`（`location`）模式下读取原生环境分组（如 `此电脑` / `远程`）并保持外层 `main-section-header` 固定可见；在 `项目` / `仓库` 模式下显示 `[项目 | 对话]` / `[仓库 | 对话]`；在 `无` 模式下显示单个平铺标签且不隐藏任何会话。
+  - `overlays/sidebar-switcher.js`：泛化滚动位置对齐、原生分组筛选按钮悬浮固定与 `+` 按钮避让逻辑，使其在切换到 `空闲`、`远程` 等第 2 个及后续任意动态分组标签时均可正常工作。
+  - `overlays/prism-theme.css`：为 `.ag-lite-sb-tabs` 与 `.ag-lite-sb-thumb` 增加 `--ag-lite-sb-count` 与 `--ag-lite-sb-active-idx` 动态列数与滑块偏移支持，将固定列头与避让选择器由 `[data-ag-lite-tab="conversations"]` 泛化为 `[data-ag-lite-tab]`，并补充 `data-count="3|4|5"` 紧凑内边距适配。
+  - `test/overlays-behavior.test.mjs`：更新动态原生分组（`location`、`status`、`none`）滑块行为断言及样式规则正则匹配，并将全部版本载体（`package.json`、`agy-plugin.json`、`lib/bundle.js`、`overlays/theme-runtime.js`、`overlays/effort-slider.js`、`settings.html`、`test/*.test.mjs`）同步升级至 `1.6.7`。
+
+### Files Changed
+
+- `overlays/sidebar-switcher.js` — 动态读取并生成对应 `groupBy` 模式的原生分组滑块按钮与过滤对齐逻辑。
+- `overlays/prism-theme.css` — 支持动态分组数量滑块宽度/偏移计算及全标签吸顶/防重叠样式。
+- `package.json`, `agy-plugin.json`, `lib/bundle.js`, `overlays/theme-runtime.js`, `overlays/effort-slider.js`, `settings.html` — 同步版本号 `1.6.6` -> `1.6.7`。
+- `test/overlays-behavior.test.mjs`, `test/service-lifecycle.test.mjs`, `test/settings-and-bundle.test.mjs` — 更新多分组滑块测试与 `1.6.7` 版本断言。
+- `MAINTENANCE_LOG.md` — 新增 `v1.6.7` 维护日志记录。
+
+### Verification
+
+- `Get-ChildItem -Path index.js,lib\*.js,overlays\*.js | ForEach-Object { node --check $_.FullName }` -> `SYNTAX_OK`。
+- `node --test test/*.test.mjs` -> 40/40 通过，0 失败。
+- `python scripts/package.py` -> `[OK] obsidian-prism-lite-v1.6.7.zip | v1.6.7 | files=28 | size=266639`。
+- `node "d:\Documents\codex\agy plugins mannager\scripts\scan-plugin.mjs" "...\obsidian-prism-lite-v1.6.7.zip"` -> `[NONE] 代码筛查通过，未发现敏感或高危行为 (已扫描 21 个代码文件)`。
+
 ## [v1.6.6] - 2026-12-06 15:09
 
 ### Summary

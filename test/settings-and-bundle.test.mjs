@@ -75,7 +75,7 @@ test('normalizeSettings enforces valid defaults and snaps ambientIntensity', () 
 test('buildInjectionBundle produces syntactically valid JS and strips disabled modules on demand', () => {
   const fullBundle = buildInjectionBundle(DEFAULT_SETTINGS);
   assert.doesNotThrow(() => new Function(fullBundle));
-  assert.match(fullBundle, /"1\.6\.6"/);
+  assert.match(fullBundle, /"1\.6\.7"/);
   assert.match(buildInjectionBundle({ rippleFps: 120 }), /"rippleFps":120/);
   assert.match(buildInjectionBundle({ rippleFps: 0 }), /"rippleFps":0/);
   assert.match(buildInjectionBundle({ pauseMotionInBackground: true }), /"pauseMotionInBackground":true/);

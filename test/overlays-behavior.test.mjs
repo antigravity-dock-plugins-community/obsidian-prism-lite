@@ -731,7 +731,7 @@ test('v1.3.0 WebGPU/Offscreen ripple-core worker source, compositor CSS rules, a
 
   const sliderText = fs.readFileSync(path.join(OVERLAYS_DIR, 'effort-slider.js'), 'utf8');
   assert.doesNotMatch(sliderText, /\boffsetWidth\b/);
-  assert.match(sliderText, /1\.6\.6/);
+  assert.match(sliderText, /1\.6\.7/);
   assert.match(sliderText, /transferControlToOffscreen/);
   assert.match(sliderText, /requestAdapter/);
   assert.match(sliderText, /getContext\(["']webgpu["']\)/);
@@ -2826,8 +2826,8 @@ test('sidebar-switcher anchors below native plugins-section (including async mou
   }
 
   const cssText = fs.readFileSync(path.join(OVERLAYS_DIR, 'prism-theme.css'), 'utf8');
-  assert.match(cssText, /\[data-ag-lite-tab="conversations"\]\s*>\s*\[data-ag-lite-sb-conv-hdr="1"\]\s*\{[^}]*position:\s*sticky\s*!important/i);
-  assert.match(cssText, /\[data-ag-lite-tab="conversations"\]\s*>\s*\[data-ag-lite-sb-filter-aligned="1"\]\s*\{[^}]*position:\s*sticky\s*!important/i);
+  assert.match(cssText, /\[data-ag-lite-tab\]\s*>\s*\[data-ag-lite-sb-conv-hdr="1"\]\s*\{[^}]*position:\s*sticky\s*!important/i);
+  assert.match(cssText, /\[data-ag-lite-tab\]\s*>\s*\[data-ag-lite-sb-filter-aligned="1"\]\s*\{[^}]*position:\s*sticky\s*!important/i);
   assert.match(cssText, /\[data-ag-lite-tab\]\s*>\s*\[data-ag-lite-group\]:not\(\[data-ag-lite-sb-conv-hdr="1"\]\)/);
 });
 
@@ -2933,7 +2933,7 @@ test('rgbToHex ignores transparent colors and syncTitleBarOverlay climbs past tr
 
   let dispose = null;
   try {
-    dispose = mountThemeRuntime('', { themeMode: 'auto', palette: 'obsidian', lightPreset: 'crystal' }, '1.6.6');
+    dispose = mountThemeRuntime('', { themeMode: 'auto', palette: 'obsidian', lightPreset: 'crystal' }, '1.6.7');
     assert.ok(overlayCalls.length >= 1, 'should sync title bar overlay on mount');
     assert.deepEqual(overlayCalls[0], { color: '#F4F7FB', symbolColor: '#1E1C18' });
   } finally {
@@ -3502,10 +3502,13 @@ test('sidebar-switcher adapts tab labels to Antigravity groupBy modes (project/r
     ctl.setTab('conversations');
     ctl.sync();
 
-    const leftBtn = sidebar.querySelector('[data-tab="projects"]');
-    const rightBtn = sidebar.querySelector('[data-tab="conversations"]');
-    assert.equal(leftBtn.textContent, '仓库');
-    assert.equal(rightBtn.textContent, '对话');
+    const tabsEl = sidebar.querySelector('.ag-lite-sb-tabs');
+    assert.equal(tabsEl.getAttribute('data-count'), '2');
+    assert.equal(tabsEl.style.getPropertyValue('--ag-lite-sb-count'), '2');
+    assert.deepEqual(
+      Array.from(sidebar.querySelectorAll('.ag-lite-sb-tab'), (el) => el.textContent),
+      ['仓库', '对话'],
+    );
     assert.equal(ctl.getGroupBy(), 'repo');
     assert.equal(row3.getAttribute('data-ag-lite-sb-conv-hdr'), '1');
     assert.equal(row3.getAttribute('data-ag-lite-sb-conv-has-filter'), '1');
@@ -3513,49 +3516,98 @@ test('sidebar-switcher adapts tab labels to Antigravity groupBy modes (project/r
     assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), '1');
     assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
 
-    // Switch to 'location' (环境) with no standalone section -> main-section-header says "对话" yet must stay top header;
-    // Conversations tab flattens group headers while keeping conversation rows visible.
+    // Switch to 'location' (环境) with multiple native location groups -> slider turns into native location tabs
     curGroupBy = 'location';
     curItems = [
       { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Conversations' },
       { type: 'header', id: 'location-local', label: 'This Computer' },
       { type: 'row', id: 'c1', cascadeId: 'c1' },
+      { type: 'header', id: 'location-cloud', label: 'Remote' },
       { type: 'row', id: 'c2', cascadeId: 'c2' },
     ];
     hdr0.setAttribute('data-title', 'Conversations');
     hdr0.textContent = '对话';
-    row3.remove();
+    row1.textContent = '此电脑';
+    hdr3.remove();
+    row3.textContent = '远程';
+    row3.removeAttribute('data-ag-lite-sb-conv-hdr');
+    row3.removeAttribute('data-ag-lite-sb-conv-has-filter');
     ctl.sync();
-    assert.equal(leftBtn.textContent, '环境');
+    assert.equal(tabsEl.getAttribute('data-count'), '2');
+    assert.equal(tabsEl.style.getPropertyValue('--ag-lite-sb-count'), '2');
+    assert.deepEqual(
+      Array.from(sidebar.querySelectorAll('.ag-lite-sb-tab'), (el) => el.textContent),
+      ['此电脑', '远程'],
+    );
+    assert.equal(row0.getAttribute('data-ag-lite-sb-hidden'), null, 'outer section header stays visible in location mode');
+    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), null);
+    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), null);
+    assert.equal(row3.getAttribute('data-ag-lite-sb-hidden'), '1');
+    assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), '1');
+
+    // Switch to 远程 tab -> hides 此电脑 items and shows 远程 items
+    ctl.setTab('location-cloud');
     assert.equal(row0.getAttribute('data-ag-lite-sb-hidden'), null);
-    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), '1', 'environment group header hidden on Conversations tab');
-    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), null, 'conversation row visible on flat Conversations tab');
+    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), '1');
+    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), '1');
+    assert.equal(row3.getAttribute('data-ag-lite-sb-hidden'), null);
     assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
 
-    // Switch to 环境 tab -> group header becomes visible again
-    ctl.setTab('projects');
-    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), null);
-
-    // Switch to 'status' (状态)
+    // Switch to 'status' (状态) with native top-level sections -> slider turns into 进行中 | 空闲
     curGroupBy = 'status';
     curItems = [
-      { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Conversations' },
-      { type: 'header', id: 'status-in-progress', label: 'Running' },
+      { type: 'section-header', id: 'section-status-in-progress', sectionId: 'status-in-progress', title: 'Running' },
       { type: 'row', id: 'c1', cascadeId: 'c1' },
+      { type: 'section-header', id: 'section-status-idle', sectionId: 'status-idle', title: 'Idle' },
       { type: 'row', id: 'c2', cascadeId: 'c2' },
     ];
+    hdr0.setAttribute('data-section-id', 'status-in-progress');
+    hdr0.setAttribute('data-title', 'Running');
+    hdr0.textContent = '进行中';
+    row1.remove();
+    row2.setAttribute('data-index', '1');
+    row3.setAttribute('data-index', '2');
+    row4.setAttribute('data-index', '3');
+    row3.textContent = '';
+    hdr3.setAttribute('data-section-id', 'status-idle');
+    hdr3.setAttribute('data-title', 'Idle');
+    hdr3.textContent = '空闲';
+    row3.appendChild(hdr3);
     ctl.sync();
-    assert.equal(leftBtn.textContent, '状态');
+    assert.deepEqual(
+      Array.from(sidebar.querySelectorAll('.ag-lite-sb-tab'), (el) => el.textContent),
+      ['进行中', '空闲'],
+    );
+    ctl.setTab('status-idle');
+    assert.equal(row0.getAttribute('data-ag-lite-sb-filter-row'), '1');
+    assert.equal(row0.getAttribute('data-ag-lite-sb-filter-aligned'), '1');
+    assert.equal(row3.getAttribute('data-ag-lite-sb-conv-hdr'), '1');
+    assert.equal(row3.getAttribute('data-ag-lite-sb-conv-has-filter'), '1');
+    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), '1');
+    assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
 
-    // Switch to 'none' (无) -> never hides conversation rows on either tab
+    ctl.setTab('status-in-progress');
+    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), null);
+    assert.equal(row3.getAttribute('data-ag-lite-sb-hidden'), '1');
+    assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), '1');
+
+    // Switch to 'none' (无) -> single flat tab and never hides conversation rows
     curGroupBy = 'none';
     curItems = [
       { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Conversations' },
       { type: 'row', id: 'c1', cascadeId: 'c1' },
       { type: 'row', id: 'c2', cascadeId: 'c2' },
     ];
-    ctl.setTab('conversations');
-    assert.equal(leftBtn.textContent, '无');
+    row0.setAttribute('data-section-id', 'main-section-header');
+    hdr0.setAttribute('data-title', 'Conversations');
+    hdr0.textContent = '对话';
+    row3.remove();
+    ctl.sync();
+    assert.equal(tabsEl.getAttribute('data-count'), '1');
+    assert.deepEqual(
+      Array.from(sidebar.querySelectorAll('.ag-lite-sb-tab'), (el) => el.textContent),
+      ['对话'],
+    );
     assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), null);
     assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
 

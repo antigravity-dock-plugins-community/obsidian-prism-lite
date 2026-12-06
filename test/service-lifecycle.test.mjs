@@ -90,7 +90,7 @@ test('daemon starts, responds to /health <1.2s, stays single-instance, and stops
 
     assert.ok(health, 'daemon should expose /health');
     assert.equal(health.service, 'obsidian-prism-lite');
-    assert.equal(health.version, '1.6.6');
+    assert.equal(health.version, '1.6.7');
     assert.equal(health.ok, true);
     assert.equal(health.cdpPort, cdp.address().port);
     assert.ok(healthMs < 1200);
