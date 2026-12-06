@@ -208,7 +208,7 @@ if (_tr.length > 200) _tr.splice(0, _tr.length - 200);
 }
 function dumpTrace(win) {
 var w = _win(win);
-return { plugin: "antigravity-codex-effort-slider@1.6.5", time: new Date().toISOString(), ua: w && w.navigator ? w.navigator.userAgent : "node", settings: readSettings(w), events: _tr.slice() };
+return { plugin: "antigravity-codex-effort-slider@1.6.6", time: new Date().toISOString(), ua: w && w.navigator ? w.navigator.userAgent : "node", settings: readSettings(w), events: _tr.slice() };
 }
 function clamp01(v) { var n = Number(v); return !Number.isFinite(n) || n <= 0 ? 0 : n >= 1 ? 1 : n; }
 function clampAbs(v, l) { var m = Math.max(0, Number(l) || 0), n = Number(v) || 0; return n > m ? m : n < -m ? -m : n; }
@@ -1565,7 +1565,7 @@ var titleSpan = doc.createElement("span");
 titleSpan.textContent = "推理等级滑条";
 var verSpan = doc.createElement("span");
 verSpan.className = "ces-set-ver";
-verSpan.textContent = "v1.6.5";
+verSpan.textContent = "v1.6.6";
 head.appendChild(titleSpan);
 head.appendChild(verSpan);
 panel.appendChild(head);

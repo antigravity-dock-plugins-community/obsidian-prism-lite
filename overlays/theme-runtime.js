@@ -55,7 +55,7 @@
     return `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`.toUpperCase();
   }
 
-  function mount(cssText, settings, version = '1.6.5', sidebarPreference = null) {
+  function mount(cssText, settings, version = '1.6.6', sidebarPreference = null) {
     if (typeof document === 'undefined') return null;
 
     // Clean any previous mount first
@@ -798,6 +798,7 @@
                 if (recordCodeChanges(node, true)) touched = true;
                 if (node.matches?.(RESPONSE_CONTROLS) ||
                     node.previousElementSibling?.matches('[data-testid="thinking-collapsible-trigger"][aria-expanded="true"]') ||
+                    tgt.firstElementChild?.matches?.('[data-testid="thinking-collapsible-trigger"], [data-testid="changed-files-card-header"]') ||
                     (node.firstElementChild && node.querySelector?.(RESPONSE_CONTROLS))) {
                   pendingDirty.conv = touched = true;
                 }

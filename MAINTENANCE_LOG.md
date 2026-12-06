@@ -1,5 +1,35 @@
 # Maintenance Log — obsidian-prism-lite
 
+## [v1.6.6] - 2026-12-06 15:09
+
+### Summary
+
+- 修复从活跃会话切换到另一个活跃会话时，已展开的详细工作流程反复刷新闪烁 3-4 次的问题：
+  - `overlays/choreo-effects.js`：将流式文本渐显观察范围收窄至 `[data-testid="planner-response-text"]`（不再监听包裹整个工作流程的 `[data-testid="agent-response"]`），在 `isInSkippedStreamSubtree` 中排除工作流步骤容器（`data-step-list`、`data-step-rows`、`thinking-collapsible-trigger`、`tool-group-collapsible`、`worked-for-collapsible`、`run-command-step`、`view-file-step`、`changed-files-card`、`system-message-row`），提高 `snapTextLens` 上限至 `4096`，并在切换会话时清理在途渐显高亮；同时改造 `syncExpands`，仅在思考面板由折叠（`aria-expanded="false"`）转为展开（`aria-expanded="true"`）或已观察的变更文件卡片由收起转为展开时触发 `data-ag-lite-cs-unfold="1"`，不再对切换会话或步骤重渲染时已处于展开状态的面板重复播放 `opacity: 0 -> 1` 动画。
+  - `overlays/prism-theme.css`：在 `[data-testid="worked-for-collapsible"]` 等按钮样式规则中排除 `.hidden`（`:not(.hidden)`），防止展开详细流程时被 `display: inline-flex !important` 强行显示已隐藏的汇总按钮。
+  - `overlays/theme-runtime.js`：补充响应区内折叠触发器子面板增删时的脏标记检测，确保折叠后重新展开可正常触发动画。
+- 适配 Antigravity 侧栏新版五种分组方式（项目 `project` / 仓库 `repo` / 环境 `location` / 状态 `status` / 无 `none`）：
+  - `overlays/sidebar-switcher.js`：读取侧栏虚拟列表（`Mxd` Fiber 的 `subtitleContext.groupBy` 与 `items`，并保留 DOM/测试回退探测）同步切换顶部滑块左侧标签（`项目`/`仓库`/`环境`/`状态`/`无`，兼容繁体中文与英文）；修复 `location`/`status`/`none` 模式下主标题 `data-title="Conversations"` 与独立 `standalone` 分组混淆导致切换器失效的问题；在无独立 `standalone` 分组的 `环境`/`状态` 模式下支持切换到「对话」标签平铺展示全部会话（隐藏分组头），并在「无」模式下保持全部会话可见。
+- 修复切换到「对话」标签后，「对话」标题旁的新建会话「+」按钮与分组/自定义侧栏按钮重叠的问题：
+  - `overlays/sidebar-switcher.js` & `overlays/prism-theme.css`：当顶部项目/分组标题行的自定义按钮（`[data-ag-lite-sb-filter-aligned="1"]`）悬浮对齐到「对话」标题行上方时，为对齐行设置 `pointer-events: none !important`（仅触发按钮可点），并为「对话」标题行标记 `data-ag-lite-sb-conv-has-filter="1"` 与动态宽度变量 `--ag-lite-sb-filter-gap`（默认 `24px`），将右侧「+」按钮向左让出完整按钮间距，消除重叠。
+- 同步将版本号升级至 `1.6.6`，并在 `test/overlays-behavior.test.mjs` 新增工作流防闪烁与侧栏五种分组/防重叠回归测试。
+
+### Files Changed
+
+- `overlays/choreo-effects.js` — 收窄流式文本监听至 `planner-response-text`、跳过工作流步骤子树、切会话清理高亮，并按状态跃迁触发 `syncExpands`。
+- `overlays/sidebar-switcher.js` — 支持 `project`/`repo`/`location`/`status`/`none` 五种分组标签与内容切换，增加 `data-ag-lite-sb-conv-has-filter` / `--ag-lite-sb-filter-gap` 防重叠标记。
+- `overlays/prism-theme.css` — 排除 `.hidden` 折叠触发按钮、为悬浮自定义按钮行设置 `pointer-events: none` 并左移「对话」右侧「+」按钮容器。
+- `overlays/theme-runtime.js`、`package.json`、`agy-plugin.json`、`lib/bundle.js`、`overlays/effort-slider.js`、`settings.html` — 完善折叠重展开脏标记检测并同步版本号至 `1.6.6`。
+- `test/overlays-behavior.test.mjs`、`test/settings-and-bundle.test.mjs`、`test/service-lifecycle.test.mjs` — 更新版本断言并新增工作流防闪烁、五种分组切换及防重叠单元测试。
+- `dist/obsidian-prism-lite-v1.6.6.zip` — 本地安装包。
+
+### Verification
+
+- `Get-ChildItem -Path index.js,lib\*.js,overlays\*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; Write-Output 'SYNTAX_OK'` → `SYNTAX_OK`（全部通过）。
+- `node --test test/*.test.mjs` → 40/40 通过（0 失败）。
+- `python scripts/package.py` → `[OK] obsidian-prism-lite-v1.6.6.zip | v1.6.6 | files=28 | size=264514 | sha256=50a2c0df4c87d1050227c1e49274489ef9d32c36822505847a04a7a1b41c6e56`。
+- `node "d:\Documents\codex\agy plugins mannager\scripts\scan-plugin.mjs" "d:\Documents\codex\maintain and create agy plugins\obsidian-prism-lite\dist\obsidian-prism-lite-v1.6.6.zip"` → `[NONE] 代码筛查通过，未发现敏感或高危行为 (已扫描 21 个代码文件)`。
+
 ## [v1.6.4] - 2026-12-01 10:44
 
 ### Summary

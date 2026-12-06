@@ -48,8 +48,17 @@
   const STREAM_FADE_STEP_MS = 56;
   const MAX_FADE_RANGES = 48;
   const HIGHLIGHT_NAMES = [0, 1, 2, 3, 4].map((i) => 'ag-lite-stream-f' + i);
-  const RESPONSE_SELECTOR = '[data-testid="planner-response-text"], [data-testid="agent-response"]';
+  const RESPONSE_SELECTOR = '[data-testid="planner-response-text"]';
   const STREAM_BLOCK_SELECTOR = 'p, pre, ul, ol, blockquote, table';
+  const SKIP_STREAM_TESTIDS = new Set([
+    'thinking-collapsible-trigger',
+    'tool-group-collapsible',
+    'worked-for-collapsible',
+    'run-command-step',
+    'view-file-step',
+    'changed-files-card',
+    'system-message-row',
+  ]);
 
   function tagOf(n) {
     return String(n?.tagName || '').toUpperCase();
@@ -61,6 +70,10 @@
       const tag = tagOf(cur);
       if (tag === 'PRE' || tag === 'SCRIPT' || tag === 'STYLE') return true;
       if (cur.getAttribute?.('data-ag-lite-owned') === '1') return true;
+      const tid = cur.getAttribute?.('data-testid');
+      if (tid === 'planner-response-text') return false;
+      if (cur.hasAttribute?.('data-step-list') || cur.hasAttribute?.('data-step-rows')) return true;
+      if (tid && SKIP_STREAM_TESTIDS.has(tid)) return true;
       cur = cur.parentElement || null;
     }
     return false;
@@ -77,6 +90,8 @@
     const seenChangedCards = new WeakSet();
     const seenBlocks = new WeakSet();
     const expandedPanels = new WeakSet();
+    const seenThinkingTriggers = new WeakMap();
+    const seenChangedHeaders = new WeakSet();
 
     let routeInit = false;
     let wasInHome = false;
@@ -284,6 +299,9 @@
         return;
       }
       if (plan.deferCaustic) {
+        activeStreamingReply = null;
+        detachStreamTextObserver();
+        clearHighlightFade();
         scheduleCausticAfterSwitch(doc);
         return;
       }
@@ -770,7 +788,7 @@
       if (!MO || !getHlBuckets()) return;
       detachStreamTextObserver();
       observedStreamReply = reply;
-      snapTextLens(reply, 128);
+      snapTextLens(reply, 4096);
       streamTextObserver = new MO((mutations) => {
         if (!canStreamHighlightFade()) return;
         const now = nowOf();
@@ -860,13 +878,39 @@
 
     function syncExpands(doc) {
       if (!doc || !isMotionEnabled()) return;
-      const triggers = doc.querySelectorAll?.('[data-testid="thinking-collapsible-trigger"][aria-expanded="true"], [data-testid="changed-files-card-header"]') || [];
-      for (let i = 0; i < triggers.length; i++) {
-        const panel = triggers[i].nextElementSibling;
+      const thinkingTriggers = doc.querySelectorAll?.('[data-testid="thinking-collapsible-trigger"]') || [];
+      for (let i = 0; i < thinkingTriggers.length; i++) {
+        const trigger = thinkingTriggers[i];
+        const expanded = trigger.getAttribute?.('aria-expanded') === 'true';
+        const panel = trigger.nextElementSibling;
+        if (!expanded) {
+          seenThinkingTriggers.set(trigger, 'false');
+          if (panel && panel.tagName === 'DIV') expandedPanels.delete(panel);
+          continue;
+        }
+        const prev = seenThinkingTriggers.get(trigger);
+        seenThinkingTriggers.set(trigger, 'true');
         if (!panel || panel.tagName !== 'DIV') continue;
         if (expandedPanels.has(panel)) continue;
         expandedPanels.add(panel);
-        applyTransientAttr(panel, 'data-ag-lite-cs-unfold', '1', 180);
+        // Only unfold when an existing trigger transitions from collapsed ('false') to expanded ('true'),
+        // avoiding repeated fade flashes on already-expanded steps during active conversation switches.
+        if (prev === 'false') {
+          applyTransientAttr(panel, 'data-ag-lite-cs-unfold', '1', 180);
+        }
+      }
+      const changedHeaders = doc.querySelectorAll?.('[data-testid="changed-files-card-header"]') || [];
+      for (let i = 0; i < changedHeaders.length; i++) {
+        const hdr = changedHeaders[i];
+        const wasSeen = seenChangedHeaders.has(hdr);
+        seenChangedHeaders.add(hdr);
+        const panel = hdr.nextElementSibling;
+        if (!panel || panel.tagName !== 'DIV') continue;
+        if (expandedPanels.has(panel)) continue;
+        expandedPanels.add(panel);
+        if (wasSeen) {
+          applyTransientAttr(panel, 'data-ag-lite-cs-unfold', '1', 180);
+        }
       }
     }
 

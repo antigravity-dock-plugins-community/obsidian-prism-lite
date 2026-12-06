@@ -731,7 +731,7 @@ test('v1.3.0 WebGPU/Offscreen ripple-core worker source, compositor CSS rules, a
 
   const sliderText = fs.readFileSync(path.join(OVERLAYS_DIR, 'effort-slider.js'), 'utf8');
   assert.doesNotMatch(sliderText, /\boffsetWidth\b/);
-  assert.match(sliderText, /1\.6\.5/);
+  assert.match(sliderText, /1\.6\.6/);
   assert.match(sliderText, /transferControlToOffscreen/);
   assert.match(sliderText, /requestAdapter/);
   assert.match(sliderText, /getContext\(["']webgpu["']\)/);
@@ -2933,7 +2933,7 @@ test('rgbToHex ignores transparent colors and syncTitleBarOverlay climbs past tr
 
   let dispose = null;
   try {
-    dispose = mountThemeRuntime('', { themeMode: 'auto', palette: 'obsidian', lightPreset: 'crystal' }, '1.6.5');
+    dispose = mountThemeRuntime('', { themeMode: 'auto', palette: 'obsidian', lightPreset: 'crystal' }, '1.6.6');
     assert.ok(overlayCalls.length >= 1, 'should sync title bar overlay on mount');
     assert.deepEqual(overlayCalls[0], { color: '#F4F7FB', symbolColor: '#1E1C18' });
   } finally {
@@ -3204,5 +3204,364 @@ test('repo-picker parses owner/repo safely, formats submenu/parent menus and pro
   assert.match(cssText, /\[data-ag-lite-repo-menu="submenu"\]\s*\{[^}]*width:\s*max-content\s*!important/i);
   assert.match(cssText, /\[data-ag-lite-repo-label="1"\]::before\s*\{[^}]*content:\s*attr\(data-ag-lite-repo\)/i);
   assert.match(cssText, /\[data-ag-lite-repo-label="1"\]::after\s*\{[^}]*content:\s*attr\(data-ag-lite-org\)/i);
+});
+
+test('choreo-effects skips agent-response workflow step containers and suppresses unfold flashes on already-expanded panels during conversation switches', () => {
+  const choreoText = fs.readFileSync(path.join(OVERLAYS_DIR, 'choreo-effects.js'), 'utf8');
+  const cssText = fs.readFileSync(path.join(OVERLAYS_DIR, 'prism-theme.css'), 'utf8');
+
+  // CSS must preserve Tailwind .hidden on worked-for-collapsible when expanded
+  assert.match(
+    cssText,
+    /:is\(\[data-testid="worked-for-collapsible"\],\[data-testid="thinking-collapsible-trigger"\],\[data-testid="tool-group-collapsible"\]\):not\(\.hidden\)/
+  );
+
+  const mkEl = (tag, attrs = {}) => {
+    const map = new Map(Object.entries(attrs));
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      childNodes: [],
+      children: [],
+      parentElement: null,
+      isConnected: true,
+      get nextElementSibling() {
+        if (!el.parentElement) return null;
+        const idx = el.parentElement.children.indexOf(el);
+        return idx >= 0 ? el.parentElement.children[idx + 1] || null : null;
+      },
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      setAttribute: (k, v) => map.set(k, String(v)),
+      hasAttribute: (k) => map.has(k),
+      removeAttribute: (k) => map.delete(k),
+      matches: () => false,
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      appendChild(child) {
+        child.parentElement = el;
+        child.isConnected = true;
+        el.childNodes.push(child);
+        if (child.nodeType === 1) el.children.push(child);
+        return child;
+      },
+    };
+    return el;
+  };
+  const mkText = (data, parent) => ({ nodeType: 3, data, parentElement: parent, isConnected: true });
+
+  const highlights = new Map();
+  class MockHighlight {
+    constructor() { this.ranges = new Set(); }
+    get size() { return this.ranges.size; }
+    add(r) { this.ranges.add(r); }
+    delete(r) { this.ranges.delete(r); }
+    clear() { this.ranges.clear(); }
+  }
+  const observers = [];
+  const conv = mkEl('div', { 'data-testid': 'conversation-view', 'data-cascade-id': 'conv-active-1' });
+  const agentResp = mkEl('div', { 'data-testid': 'agent-response' });
+  const stepList = mkEl('div', { 'data-step-list': 'true' });
+  const stepRows = mkEl('div', { 'data-step-rows': 'true' });
+  const thinkingWrap1 = mkEl('div');
+  const thinkingTrigPreExpanded = mkEl('button', { 'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': 'true' });
+  const thinkingPanelPreExpanded = mkEl('div');
+  thinkingPanelPreExpanded.appendChild(mkText('Pre-expanded thought text', thinkingPanelPreExpanded));
+  thinkingWrap1.appendChild(thinkingTrigPreExpanded);
+  thinkingWrap1.appendChild(thinkingPanelPreExpanded);
+
+  const thinkingWrap2 = mkEl('div');
+  const thinkingTrigCollapsed = mkEl('button', { 'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': 'false' });
+  thinkingWrap2.appendChild(thinkingTrigCollapsed);
+
+  const cfCard = mkEl('div', { 'data-testid': 'changed-files-card' });
+  const cfHdr = mkEl('div', { 'data-testid': 'changed-files-card-header' });
+  const cfPanelPreExpanded = mkEl('div');
+  cfCard.appendChild(cfHdr);
+  cfCard.appendChild(cfPanelPreExpanded);
+
+  stepRows.appendChild(thinkingWrap1);
+  stepRows.appendChild(thinkingWrap2);
+  stepList.appendChild(stepRows);
+  agentResp.appendChild(stepList);
+  agentResp.appendChild(cfCard);
+  conv.appendChild(agentResp);
+
+  const cancelBtn = mkEl('button', { 'data-testid': 'input-cancel-button' });
+  const doc = {
+    hidden: false,
+    body: mkEl('body'),
+    createRange: () => ({ setStart() {}, setEnd() {} }),
+    querySelector: (sel) => {
+      if (sel === '[data-testid="input-cancel-button"]') return cancelBtn;
+      if (sel === '[data-testid="conversation-view"]') return conv;
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      if (sel === '[data-testid="planner-response-text"]') return [];
+      if (sel === '[data-testid="thinking-collapsible-trigger"]') return [thinkingTrigPreExpanded, thinkingTrigCollapsed];
+      if (sel === '[data-testid="changed-files-card-header"]') return [cfHdr];
+      return [];
+    },
+  };
+  conv.querySelectorAll = doc.querySelectorAll;
+
+  const ctx = vm.createContext({
+    document: doc,
+    CSS: { highlights },
+    Highlight: MockHighlight,
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; observers.push(this); }
+      observe(target) { this.target = target; }
+      disconnect() {}
+    },
+    performance: { now: () => 0 },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+  });
+  vm.runInContext(choreoText, ctx);
+  const choreo = ctx.__agPrismLiteChoreo.createChoreoEffectsController();
+  try {
+    choreo.sync({ route: true, conv: true });
+
+    // 1. Workflow container [data-testid="agent-response"] must NOT be attached to streamTextObserver
+    assert.equal(observers.length, 0, 'must not attach stream text observer to workflow agent-response');
+
+    // 2. Pre-expanded thinking panel & changed-files panel on conversation switch must NOT flash unfold
+    assert.equal(thinkingPanelPreExpanded.getAttribute('data-ag-lite-cs-unfold'), null);
+    assert.equal(cfPanelPreExpanded.getAttribute('data-ag-lite-cs-unfold'), null);
+
+    // 3. Even if React re-mounts an already-expanded thinking panel during active conversation hydration, it must NOT flash
+    const remountedWrap = mkEl('div');
+    const remountedTrig = mkEl('button', { 'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': 'true' });
+    const remountedPanel = mkEl('div');
+    remountedWrap.appendChild(remountedTrig);
+    remountedWrap.appendChild(remountedPanel);
+    doc.querySelectorAll = (sel) => {
+      if (sel === '[data-testid="planner-response-text"]') return [];
+      if (sel === '[data-testid="thinking-collapsible-trigger"]') return [remountedTrig, thinkingTrigCollapsed];
+      if (sel === '[data-testid="changed-files-card-header"]') return [cfHdr];
+      return [];
+    };
+    choreo.sync({ conv: true });
+    assert.equal(remountedPanel.getAttribute('data-ag-lite-cs-unfold'), null);
+
+    // 4. Genuine user expansion (collapsed 'false' -> expanded 'true') DOES trigger smooth unfold
+    thinkingTrigCollapsed.setAttribute('aria-expanded', 'true');
+    const userOpenedPanel = mkEl('div');
+    thinkingWrap2.appendChild(userOpenedPanel);
+    choreo.sync({ conv: true });
+    assert.equal(userOpenedPanel.getAttribute('data-ag-lite-cs-unfold'), '1');
+  } finally {
+    choreo.destroy();
+  }
+});
+
+test('sidebar-switcher adapts tab labels to Antigravity groupBy modes (project/repo/location/status/none) and prevents filter/+ button overlap', () => {
+  const cssText = fs.readFileSync(path.join(OVERLAYS_DIR, 'prism-theme.css'), 'utf8');
+  assert.match(cssText, /\[data-ag-lite-sb-conv-has-filter="1"\]\s+\[data-testid="section-header"\]\s*>\s*div\s*>\s*div:last-child\s*\{[^}]*margin-right:\s*var\(--ag-lite-sb-filter-gap,\s*24px\)\s*!important/i);
+  assert.match(cssText, /\[data-ag-lite-sb-filter-aligned="1"\][^}]*pointer-events:\s*none\s*!important/i);
+
+  function makeNode(tag, attrs = {}, cls = '') {
+    const attrMap = new Map(Object.entries(attrs));
+    const children = [];
+    const styleProps = new Map();
+    const style = {
+      transform: '',
+      position: '',
+      setProperty(k, v) { styleProps.set(k, String(v)); },
+      getPropertyValue(k) { return styleProps.get(k) || ''; },
+      removeProperty(k) { styleProps.delete(k); },
+    };
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: cls,
+      children,
+      style,
+      scrollTop: 0,
+      textContent: '',
+      parentElement: null,
+      ownerDocument: null,
+      listeners: {},
+      classList: { contains: (c) => String(el.className || '').split(/\s+/).includes(c) },
+      get firstElementChild() { return children[0] || null; },
+      get firstChild() { return children[0] || null; },
+      get nextElementSibling() {
+        if (!el.parentElement) return null;
+        const idx = el.parentElement.children.indexOf(el);
+        return idx >= 0 ? el.parentElement.children[idx + 1] || null : null;
+      },
+      get isConnected() { return Boolean(el.parentElement); },
+      setAttribute(k, v) { attrMap.set(k, String(v)); },
+      getAttribute: (k) => (attrMap.has(k) ? attrMap.get(k) : null),
+      hasAttribute(k) { return attrMap.has(k); },
+      removeAttribute(k) { attrMap.delete(k); },
+      appendChild(c) { c.remove?.(); c.parentElement = el; children.push(c); return c; },
+      insertBefore(n, ref) { n.remove?.(); n.parentElement = el; const idx = children.indexOf(ref); if (idx >= 0) children.splice(idx, 0, n); else children.unshift(n); return n; },
+      remove() {
+        if (el.parentElement) {
+          const i = el.parentElement.children.indexOf(el);
+          if (i >= 0) el.parentElement.children.splice(i, 1);
+          el.parentElement = null;
+        }
+      },
+      contains(other) { let c = other; while (c) { if (c === el) return true; c = c.parentElement; } return false; },
+      addEventListener(evt, fn) { (el.listeners[evt] ||= []).push(fn); },
+      removeEventListener(evt, fn) { if (el.listeners[evt]) el.listeners[evt] = el.listeners[evt].filter((f) => f !== fn); },
+      getBoundingClientRect() {
+        if (el.getAttribute('data-testid') === 'customize-sidebar-button') return { width: 20, height: 20 };
+        return { height: el.getAttribute('data-index') === '0' ? 26 : 35, width: 240 };
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const parts = sel.split(',').map((s) => s.trim());
+        function matches(node) {
+          return parts.some((s) => {
+            if (s.startsWith('.')) return node.className.split(/\s+/).includes(s.slice(1));
+            if (s.includes('[aria-haspopup="menu"]')) return node.getAttribute('aria-haspopup') === 'menu';
+            const m = /^\[([a-z0-9-]+)(?:="([^"]*)")?\]$/i.exec(s);
+            if (m) return m[2] !== undefined ? node.getAttribute(m[1]) === m[2] : node.hasAttribute(m[1]);
+            return false;
+          });
+        }
+        function walk(node) {
+          for (const child of node.children) {
+            if (matches(child)) out.push(child);
+            walk(child);
+          }
+        }
+        walk(el);
+        return out;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+    };
+    return el;
+  }
+
+  let curGroupBy = 'repo';
+  let curItems = [
+    { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Projects' },
+    { type: 'header', id: 'header-repo-1', label: 'haoan33/Osmium' },
+    { type: 'row', id: 'c1', cascadeId: 'c1' },
+    { type: 'section-header', id: 'section-standalone', sectionId: 'standalone', title: 'Conversations' },
+    { type: 'row', id: 'c2', cascadeId: 'c2' },
+  ];
+
+  const split = makeNode('div', { 'data-testid': 'sidebar-split' });
+  const sidebar = makeNode('div');
+  const scroller = makeNode('div', { 'data-testid': 'conversation-list-sidebar' });
+  scroller.__reactFiber$test = {
+    return: {
+      memoizedProps: {
+        get subtitleContext() { return { groupBy: curGroupBy }; },
+        get items() { return curItems; },
+      },
+    },
+  };
+  const listInner = makeNode('div');
+
+  const row0 = makeNode('div', { 'data-index': '0' });
+  const hdr0 = makeNode('div', { 'data-testid': 'section-header', 'data-section-id': 'main-section-header', 'data-title': 'Projects' });
+  hdr0.textContent = '项目';
+  const filterBtn = makeNode('button', { 'data-testid': 'customize-sidebar-button', 'aria-haspopup': 'menu' });
+  hdr0.appendChild(filterBtn);
+  row0.appendChild(hdr0);
+
+  const row1 = makeNode('div', { 'data-index': '1' });
+  row1.appendChild(makeNode('button', { 'data-testid': 'project-header' }));
+  const row2 = makeNode('div', { 'data-index': '2' });
+  row2.appendChild(makeNode('div', { 'data-testid': 'conversation-row-sidebar' }));
+  const row3 = makeNode('div', { 'data-index': '3' });
+  row3.style.transform = 'translateY(80px)';
+  const hdr3 = makeNode('div', { 'data-testid': 'section-header', 'data-section-id': 'standalone', 'data-title': 'Conversations' });
+  hdr3.textContent = '对话';
+  row3.appendChild(hdr3);
+  const row4 = makeNode('div', { 'data-index': '4' });
+  row4.appendChild(makeNode('div', { 'data-testid': 'conversation-row-sidebar' }));
+
+  [row0, row1, row2, row3, row4].forEach((r) => listInner.appendChild(r));
+  scroller.appendChild(listInner);
+  sidebar.appendChild(scroller);
+  split.appendChild(sidebar);
+
+  const doc = {
+    defaultView: { getComputedStyle: () => ({ overflowY: 'auto', display: 'block', rowGap: '0px' }) },
+    createElement: (t) => makeNode(t),
+    querySelector: (s) => (s.includes('sidebar-split') ? split : split.querySelector(s)),
+    querySelectorAll: (s) => split.querySelectorAll(s),
+  };
+  const assignDoc = (n) => { n.ownerDocument = doc; n.children.forEach(assignDoc); };
+  assignDoc(split);
+
+  const prevDoc = globalThis.document;
+  globalThis.document = doc;
+  try {
+    const ctl = createSidebarSwitcherController({ getLanguage: () => 'zh-CN', isEnabled: () => true });
+    ctl.setTab('conversations');
+    ctl.sync();
+
+    const leftBtn = sidebar.querySelector('[data-tab="projects"]');
+    const rightBtn = sidebar.querySelector('[data-tab="conversations"]');
+    assert.equal(leftBtn.textContent, '仓库');
+    assert.equal(rightBtn.textContent, '对话');
+    assert.equal(ctl.getGroupBy(), 'repo');
+    assert.equal(row3.getAttribute('data-ag-lite-sb-conv-hdr'), '1');
+    assert.equal(row3.getAttribute('data-ag-lite-sb-conv-has-filter'), '1');
+    assert.equal(row3.style.getPropertyValue('--ag-lite-sb-filter-gap'), '24px');
+    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), '1');
+    assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
+
+    // Switch to 'location' (环境) with no standalone section -> main-section-header says "对话" yet must stay top header;
+    // Conversations tab flattens group headers while keeping conversation rows visible.
+    curGroupBy = 'location';
+    curItems = [
+      { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Conversations' },
+      { type: 'header', id: 'location-local', label: 'This Computer' },
+      { type: 'row', id: 'c1', cascadeId: 'c1' },
+      { type: 'row', id: 'c2', cascadeId: 'c2' },
+    ];
+    hdr0.setAttribute('data-title', 'Conversations');
+    hdr0.textContent = '对话';
+    row3.remove();
+    ctl.sync();
+    assert.equal(leftBtn.textContent, '环境');
+    assert.equal(row0.getAttribute('data-ag-lite-sb-hidden'), null);
+    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), '1', 'environment group header hidden on Conversations tab');
+    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), null, 'conversation row visible on flat Conversations tab');
+    assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
+
+    // Switch to 环境 tab -> group header becomes visible again
+    ctl.setTab('projects');
+    assert.equal(row1.getAttribute('data-ag-lite-sb-hidden'), null);
+
+    // Switch to 'status' (状态)
+    curGroupBy = 'status';
+    curItems = [
+      { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Conversations' },
+      { type: 'header', id: 'status-in-progress', label: 'Running' },
+      { type: 'row', id: 'c1', cascadeId: 'c1' },
+      { type: 'row', id: 'c2', cascadeId: 'c2' },
+    ];
+    ctl.sync();
+    assert.equal(leftBtn.textContent, '状态');
+
+    // Switch to 'none' (无) -> never hides conversation rows on either tab
+    curGroupBy = 'none';
+    curItems = [
+      { type: 'section-header', id: 'main-section-header', sectionId: 'main-section-header', title: 'Conversations' },
+      { type: 'row', id: 'c1', cascadeId: 'c1' },
+      { type: 'row', id: 'c2', cascadeId: 'c2' },
+    ];
+    ctl.setTab('conversations');
+    assert.equal(leftBtn.textContent, '无');
+    assert.equal(row2.getAttribute('data-ag-lite-sb-hidden'), null);
+    assert.equal(row4.getAttribute('data-ag-lite-sb-hidden'), null);
+
+    ctl.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });
 
